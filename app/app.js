@@ -2246,7 +2246,11 @@
       // A played round's typed-in results aren't part of loadRound: keep
       // them, or coming back to the app (or the 30-second refresh) blanks
       // the page to "not set up for scoring".
-      results: app.round.results };
+      results: app.round.results,
+      // The score pad that's open, and the hole guides already fetched:
+      // a refresh (every 30 seconds, or when someone else scores) must
+      // not drop them, or taps on the score pad stop doing anything.
+      kp: app.round.kp, guides: app.round.guides, tips: app.round.tips };
     try {
       const r = await loadRound(app.round.id);
       // Fetch typed-in results afresh, so a change made on the website
