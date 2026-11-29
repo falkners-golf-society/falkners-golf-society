@@ -5423,6 +5423,12 @@
       ${canClaim ? `<p class="small muted" style="margin:12px 0 6px">${fromHole ? "Anyone in your group in front?" : "Who's in front now?"}</p>
         <div class="stake-claims">${players.filter(p => !lead || p.id !== lead.player_id).map(p =>
           `<button class="btn gold" data-action="stake-claim" data-comp="${c.id}" data-player="${p.id}">${esc(shortName(p.name))} is in front</button>`).join("")}</div>` : ""}
+      ${r.canManage && !c.custom ? (() => {
+        const field = (r.players || []).filter(p => !lead || p.id !== lead.player_id).slice().sort((a, b) => String(a.name).localeCompare(String(b.name)));
+        return field.length ? `<div class="stake-any"><p class="small muted" style="margin:12px 0 6px">Committee: put anyone in the field on the stake</p>
+          <div class="row" style="gap:8px;flex-direction:row"><select id="stake-any-player" style="flex:1;min-height:44px">${field.map(p => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join("")}</select>
+          <button class="btn gold" data-action="stake-claim-any" data-comp="${c.id}">Add</button></div></div>` : "";
+      })() : ""}
       <button class="btn ghost block" style="margin-top:10px" data-action="close-sheet">${fromHole && st.length ? "Nobody beat it" : "Done"}</button>
       ${r.canManage && lead && !conf && !c.custom ? `<button class="btn block" style="margin-top:8px" data-action="confirm-contest" data-comp="${c.id}">Confirm ${esc(playerName(r, lead.player_id))} as winner</button>` : ""}
       <p class="small muted" style="margin-top:10px">${c.custom ? "Whoever's in front when the last group's been through wins." : "The real stake on the hole still counts — the committee checks it against this before announcing the winner."}</p>`);
@@ -7391,6 +7397,7 @@
       case "remove-admin": if (confirm("Remove this round admin?")) removeAdmin(r, el.dataset.profile); break;
       case "stake": stakeSheet(r, el.dataset.comp); break;
       case "stake-claim": claimStake(r, el.dataset.comp, el.dataset.player); break;
+      case "stake-claim-any": { const sel = $("#stake-any-player"); if (sel && sel.value) claimStake(r, el.dataset.comp, sel.value); break; }
       case "save-teams": saveTeams(r); break;
       case "save-matches": saveMatches(r); break;
       case "unstake": {

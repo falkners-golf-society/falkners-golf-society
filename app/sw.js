@@ -2,23 +2,23 @@
 // The shell (pages, styles, scripts) comes from the network when it can
 // and from the cache when it can't. Data calls to Supabase are never
 // cached — scores queue on the phone instead (see app.js).
-const CACHE = "falkners-app-v53";
+const CACHE = "falkners-app-v54";
 const SHELL = [
   "./",
   "./index.html",
-  "./app.css?v=53",
-  "./app.js?v=53",
-  "./scoring.js?v=53",
-  "./maps.js?v=53",
+  "./app.css?v=54",
+  "./app.js?v=54",
+  "./scoring.js?v=54",
+  "./maps.js?v=54",
   "./manifest.webmanifest",
   "./icons/icon-192.png",
   "../js/config.js",
   "../js/competitions.js",
-  "../js/site-data.js?v=53",
+  "../js/site-data.js?v=54",
   "../js/image-resize.js",
   "../js/weather.js",
-  "../js/card-pay.js?v=53",
-  "../js/password-reset.js?v=53",
+  "../js/card-pay.js?v=54",
+  "../js/password-reset.js?v=54",
   "https://unpkg.com/@supabase/supabase-js@2",
 ];
 
