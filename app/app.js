@@ -2769,7 +2769,7 @@
     const mine = myEntry(r, p.id, hole);
     const cur = mine ? (mine.picked_up ? "P" : mine.strokes) : sc ? (sc.picked_up ? "P" : sc.strokes) : null;
     const keys = [];
-    for (let v = 1; v <= 12; v++) {
+    for (let v = 1; v <= 20; v++) {
       const d = v - h.par;
       keys.push(`<button class="kp-key ${d < 0 ? "k-under" : d > 0 ? "k-over" : "k-par"}${cur === v ? " on" : ""}" data-action="kp" data-val="${v}">${v}<small>${d === -2 ? "Eagle" : d === -1 ? "Birdie" : d === 0 ? "Par" : d === 1 ? "Bogey" : d === 2 ? "Double" : ""}</small></button>`);
     }
@@ -3922,7 +3922,7 @@
     const curV = cur ? (cur.picked_up ? "P" : cur.strokes) : null;
     rc.kp = { matchId, pid, hole, pending: curV };
     const name = e.session.format === "foursome" ? (m.side1[0] === pid ? m.side1 : m.side2).map(id => shortName(rcPlayer(d, id).name)).join(" & ") : rcPlayer(d, pid).name;
-    const keys = []; for (let v = 1; v <= 12; v++) { const dd = v - h.par; keys.push(`<button class="kp-key ${dd < 0 ? "k-under" : dd > 0 ? "k-over" : "k-par"}${curV === v ? " on" : ""}" data-action="rc-kp" data-val="${v}">${v}<small>${dd === -2 ? "Eagle" : dd === -1 ? "Birdie" : dd === 0 ? "Par" : dd === 1 ? "Bogey" : dd === 2 ? "Double" : ""}</small></button>`); }
+    const keys = []; for (let v = 1; v <= 20; v++) { const dd = v - h.par; keys.push(`<button class="kp-key ${dd < 0 ? "k-under" : dd > 0 ? "k-over" : "k-par"}${curV === v ? " on" : ""}" data-action="rc-kp" data-val="${v}">${v}<small>${dd === -2 ? "Eagle" : dd === -1 ? "Birdie" : dd === 0 ? "Par" : dd === 1 ? "Bogey" : dd === 2 ? "Double" : ""}</small></button>`); }
     openSheet(`<div class="kp-title">${esc(name)} – Hole ${hole}</div><div class="kp-facts">Par ${h.par} · SI ${h.stroke_index}</div>
       <div class="kp-grid">${keys.join("")}
         <button class="kp-key k-pu${curV === "P" ? " on" : ""}" data-action="rc-kp" data-val="P">P/U<small>Concede</small></button>

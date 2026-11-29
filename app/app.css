@@ -1478,3 +1478,9 @@ button.back-link { font-family: inherit; cursor: pointer; }
 
 /* Tee time under each group chip */
 .chip-time { display: block; font-size: .72rem; font-weight: 600; opacity: .75; margin-top: 1px; letter-spacing: .02em; }
+
+/* Score pad 1 to 20: four keys a row so it still fits on a phone */
+.kp-grid { grid-template-columns: repeat(4, 1fr); gap: 7px; }
+.kp-key { min-height: 58px; font-size: 1.9rem; }
+.kp-key small { font-size: .55rem; }
+.kp-grid.compact .kp-key { min-height: 48px; font-size: 1.6rem; }
