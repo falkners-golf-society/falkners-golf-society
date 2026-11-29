@@ -2537,6 +2537,11 @@
           <div><span>Yards</span><b>${h.yards || "–"}</b></div>
           <div><span>SI</span><b>${h.stroke_index}</b></div>
         </div>
+        ${contestsOnHole(r, h.hole).map(c => { const lead = leaderOf(r, c.id); const conf = confirmedOf(r, c);
+          return `<button type="button" class="hg-contest" data-action="stake" data-comp="${esc(c.id)}">
+            <span class="ct-ico">${COMP_ICON[compKind(c)]}</span>
+            <span class="hg-ct-what"><b>${esc(c.label)}</b><small>${c.custom ? "Hole prize" : compKind(c) === "np2" ? "Closest to the pin with your second shot" : compKind(c) === "ld" ? "Longest drive that finishes on the fairway" : "Closest to the pin off the tee"}</small></span>
+            <span class="hg-ct-who">${conf ? `✓ ${esc(conf)}` : lead ? `${esc(shortName(playerName(r, lead.player_id)))}<small>in front</small>` : `<small>No name yet</small>`}</span></button>`; }).join("")}
         ${players.length ? `<div class="hg-sec"><div class="hg-label">Shots on this hole</div><div class="hg-shots">${shots}</div></div>` : ""}
         ${g && g.guide ? `<div class="hg-sec"><div class="hg-label">How it plays</div><p class="hg-text">${esc(g.guide)}</p>
           ${(g.hazards || []).length ? `<div class="hg-haz">${g.hazards.map(z => `<span>${esc(z)}</span>`).join("")}</div>` : ""}</div>`

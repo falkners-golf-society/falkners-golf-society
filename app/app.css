@@ -1484,3 +1484,10 @@ button.back-link { font-family: inherit; cursor: pointer; }
 .kp-key { min-height: 58px; font-size: 1.9rem; }
 .kp-key small { font-size: .55rem; }
 .kp-grid.compact .kp-key { min-height: 48px; font-size: 1.6rem; }
+
+/* A side contest on this hole, at the top of the hole pop-up */
+.hg-contest { display: flex; align-items: center; gap: 10px; width: 100%; margin: 10px 0 0; padding: 10px 12px; border: 1.5px solid var(--gold); border-radius: 12px; background: rgba(201,162,39,.12); text-align: left; font: inherit; color: inherit; cursor: pointer; }
+.hg-contest .ct-ico { font-size: 1.3rem; }
+.hg-ct-what { flex: 1; display: flex; flex-direction: column; }
+.hg-ct-what small, .hg-ct-who small { font-size: .75rem; opacity: .75; display: block; }
+.hg-ct-who { text-align: right; font-weight: 700; font-size: .9rem; }
