@@ -21,6 +21,31 @@
   // Ryder Cup page opens instantly when you tap the button.
   const root = document.getElementById("rca-root");
   const PREFETCH = !root;
+
+  // Phones keep a copy of each page for up to 10 minutes, so after an
+  // update they can open an old copy that loads old code. On the Ryder Cup
+  // page: ask the site for the latest copy, and if it loads newer code than
+  // this, switch to it (once). On the admin page: make the button always
+  // fetch a fresh copy.
+  const SELF = (document.currentScript && document.currentScript.src) || "";
+  const MY_V = (SELF.match(/[?&]v=([^&]+)/) || [])[1] || "";
+  if (!PREFETCH && MY_V) {
+    fetch(location.pathname + "?check=" + Date.now(), { cache: "no-store" }).then(r => r.ok ? r.text() : "").then(html => {
+      const live = (html.match(/ryder-admin\.js\?v=([^"'&]+)/) || [])[1];
+      let tried = null;
+      try { tried = sessionStorage.getItem("fgs-rca-reloaded"); } catch (e) { /* fine */ }
+      if (live && live !== MY_V && tried !== live) {
+        try { sessionStorage.setItem("fgs-rca-reloaded", live); } catch (e) { /* fine */ }
+        location.replace(location.pathname + "?t=" + Date.now() + (location.search.match(/[?&]event=[^&]+/) ? "&" + location.search.match(/event=[^&]+/)[0] : "") + location.hash);
+      }
+    }).catch(() => {});
+  }
+  if (PREFETCH) {
+    document.addEventListener("click", ev => {
+      const a = ev.target.closest && ev.target.closest('a[href^="ryder-cup-admin.html"]');
+      if (a) a.href = "ryder-cup-admin.html?t=" + Date.now();
+    }, true);
+  }
   const db = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 
   const FORMATS = { fourball: "Fourballs", foursome: "Foursomes", single: "Singles" };
