@@ -3,9 +3,10 @@
    Every "which round?" dropdown on the committee pages uses this, so they
    all read the same way: this season first, then next season, then past
    seasons, each under its own heading, rounds in date order inside each.
-   Dates read "Sun 29 Nov" rather than 2026-11-29. A season runs with the
-   calendar year (London time), so 2026 stays "this season" until
-   1 January, when 2027 takes over and 2026 drops to the past.
+   Dates read "Sun 29 Nov" rather than 2026-11-29. A season is the year's
+   society rounds: once its last round is played and the results are in,
+   the next season (if its fixtures are up) becomes "this season", the
+   same rule as the website and the app.
 
    RoundOptions.html(events, { blank, venue })  -> <optgroup>… markup
    RoundOptions.defaultId(events, mode)         -> the round to open on:
@@ -37,8 +38,23 @@
     return s;
   }
 
+  // The season we're in (same rule as currentSeason() on the website).
+  function society(e) { return !e.is_trip && !e.hidden && !e.is_private && !e.is_practice; }
+  function current(events) {
+    var t = today(), thisYear = t.slice(0, 4);
+    var years = [];
+    (events || []).filter(society).forEach(function (e) { var y = yearOf(e); if (y && years.indexOf(y) < 0) years.push(y); });
+    years.sort();
+    var upTo = years.filter(function (y) { return y <= thisYear; });
+    var base = upTo.length ? upTo[upTo.length - 1] : (years[0] || thisYear);
+    var list = (events || []).filter(function (e) { return society(e) && yearOf(e) === base; });
+    var over = list.length > 0 && list.every(function (e) { return e.event_date < t || e.results_entered === true; });
+    var next = years.filter(function (y) { return y > base; })[0];
+    return over && next ? next : base;
+  }
+
   function seasons(events) {
-    var cur = today().slice(0, 4);
+    var cur = current(events);
     var years = [];
     (events || []).forEach(function (e) { var y = yearOf(e); if (y && years.indexOf(y) < 0) years.push(y); });
     var future = years.filter(function (y) { return y > cur; }).sort();
@@ -135,7 +151,7 @@
     }
     if (groups.length < 2) { bar.hidden = true; bar.innerHTML = ""; return select; }
     bar.hidden = false;
-    var cur = today().slice(0, 4);
+    var cur = current(events);
     bar.innerHTML = groups.slice().sort(function (a, b) { return a.year.localeCompare(b.year); }).map(function (g) {
       var on = g.year === year;
       return '<button type="button" class="year-tab' + (on ? " is-active" : "") + '" data-year="' + g.year + '" aria-pressed="' + on + '">' +
@@ -158,5 +174,5 @@
     return select;
   }
 
-  window.RoundOptions = { html: html, defaultId: defaultId, fill: fill, label: label, fmt: fmt, seasons: seasons };
+  window.RoundOptions = { html: html, defaultId: defaultId, fill: fill, label: label, fmt: fmt, seasons: seasons, current: current };
 })();

@@ -84,7 +84,7 @@
     </div>
     <div class="scorecard">
       <div class="scorecard-head">
-                                <h3>Order of Merit - <span class="season-year">2026</span></h3><span class="meta" id="round-count-meta"></span></div>
+                                <h3>Order of Merit - <span class="season-year">2027</span></h3><span class="meta" id="round-count-meta"></span></div>
             <div id="home-leaderboard"><div class="empty-state">Loading leaderboard…</div></div>
     </div>
     <p class="text-center small" style="margin-top:16px;"><a href="leaderboard.html">View full leaderboard →</a></p>
@@ -100,7 +100,7 @@
     <ul class="fixture-list" id="home-next-fixture">
       <li class="empty-state">Loading fixtures…</li>
     </ul>
-    <p class="text-center small" style="margin-top:16px;"><a href="fixtures.html">See the full <span class="season-year">2026</span> schedule →</a></p>
+    <p class="text-center small" style="margin-top:16px;"><a href="fixtures.html">See the full <span class="season-year">2027</span> schedule →</a></p>
   </div>
 </section>
 
@@ -120,28 +120,32 @@
 <script src="https://unpkg.com/@supabase/supabase-js@2"></script>
 <script src="js/config.js?v=2026-08-16c"></script>
   <script src="js/nav.js?v=2026-11-21a"></script>
-<script src="js/competitions.js?v=2026-09-01c"></script><script src="js/site-data.js?v=2026-11-24a"></script><script src="js/live-board.js?v=2026-11-29a" defer></script>
+<script src="js/competitions.js?v=2026-09-01c"></script><script src="js/site-data.js?v=2026-11-29b"></script><script src="js/live-board.js?v=2026-11-29a" defer></script>
 <script>
 (async function () {
   try {
     const { events, results } = await fetchAllData();
 
     // Leaderboard
-    // This season only: each calendar year starts fresh.
+    // This season only: each season starts fresh once the last one's over.
     const season = typeof currentSeason === "function" ? currentSeason(events) : null;
     const seasonResults = season ? resultsInSeason(results, season) : results;
     if (season) document.querySelectorAll(".season-year").forEach(el => { el.textContent = season; });
     const leaderboard = buildLeaderboard(seasonResults,
       typeof fetchLeagueSettings === "function" ? await fetchLeagueSettings() : {});
-    renderLeaderboardTable(document.getElementById("home-leaderboard"), leaderboard.slice(0, 5));
+    const rulesHome = typeof fetchLeagueSettings === "function" ? await fetchLeagueSettings() : {};
+    renderLeaderboardTable(document.getElementById("home-leaderboard"), leaderboard.slice(0, 5), {
+      emptyHtml: season && typeof seasonNotStartedHtml === "function" ? seasonNotStartedHtml(events, results, season, rulesHome, y => "leaderboard.html?season=" + y) : null,
+    });
     const roundIds = new Set((typeof seasonRounds === "function" ? seasonRounds(events) : events.filter(e => !e.is_trip))
       .filter(e => !season || seasonOf(e.event_date) === season).map(e => e.id));
     const roundsLogged = new Set(seasonResults.map(r => r.event_id).filter(id => roundIds.has(id))).size;
     document.getElementById("round-count-meta").textContent = `${roundsLogged} of ${roundIds.size} rounds logged`;
 
     // Next fixture
-    const today = new Date().toISOString().slice(0, 10);
-    const upcoming = events.filter(e => e.event_date >= today).sort((a, b) => a.event_date.localeCompare(b.event_date));
+    // Not a round that's already finished today, nor a hidden trip.
+    const today = typeof londonToday === "function" ? londonToday() : new Date().toISOString().slice(0, 10);
+    const upcoming = events.filter(e => e.event_date >= today && !e.results_entered && !e.hidden).sort((a, b) => a.event_date.localeCompare(b.event_date));
     const list = document.getElementById("home-next-fixture");
     if (upcoming.length) {
       list.innerHTML = renderFixtureItem(upcoming[0], { compact: true });

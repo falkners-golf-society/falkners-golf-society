@@ -1491,3 +1491,8 @@ button.back-link { font-family: inherit; cursor: pointer; }
 .hg-ct-what { flex: 1; display: flex; flex-direction: column; }
 .hg-ct-what small, .hg-ct-who small { font-size: .75rem; opacity: .75; display: block; }
 .hg-ct-who { text-align: right; font-weight: 700; font-size: .9rem; }
+
+/* A finished season's rounds, folded behind a button on the home screen */
+.more-rounds.past-season > summary { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 14px 16px; margin: 6px 0; border: 1.5px solid var(--navy, #14213d); border-radius: 12px; background: #fff; color: var(--navy, #14213d); font-weight: 700; text-align: left; }
+.more-rounds.past-season > summary::after { content: "›"; font-size: 1.3rem; line-height: 1; transition: transform .2s; }
+.more-rounds.past-season[open] > summary::after { transform: rotate(90deg); }

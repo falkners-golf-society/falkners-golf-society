@@ -100,11 +100,20 @@ function seasonRounds(events) {
 }
 
 // ---------- seasons ----------
-// A season is a calendar year: January to December. The Order of Merit,
-// prize standings and season stats start fresh each year; earlier
-// seasons stay one tap away on a season picker. Handicaps carry on.
+// A season is the year's society rounds. The Order of Merit, prize
+// standings and season stats start fresh each season; earlier seasons
+// stay one tap away on a season picker. Handicaps carry on.
+//
+// A season is over once its last round has been played and its results
+// are in. From then on the next season (once its fixtures are posted) is
+// "this season", so the site moves on to it straight after the final
+// round rather than waiting for 1 January.
 function seasonOf(dateStr) {
   return String(dateStr || "").slice(0, 4);
+}
+
+function londonToday() {
+  return new Date().toLocaleDateString("en-CA", { timeZone: "Europe/London" });
 }
 
 // Every season with at least one society round in it (fixtures count,
@@ -116,13 +125,26 @@ function seasonYears(events) {
   return [...years].sort().reverse();
 }
 
+// Has every society round in this season been played, with results in?
+// (A round dated before today counts as played.)
+function seasonOver(events, year) {
+  const today = londonToday();
+  const list = seasonRounds(events).filter(e => !e.is_private && !e.is_practice && seasonOf(e.event_date) === year);
+  return list.length > 0 && list.every(e => e.event_date < today || e.results_entered === true);
+}
+
 // The season we're in: this calendar year once it has a round in it,
-// otherwise the most recent one before it. So next year's fixtures can
-// be posted in December without ending this season early.
+// otherwise the most recent one before it; and once that season is over,
+// the next one, if its fixtures are posted.
 function currentSeason(events) {
-  const thisYear = String(new Date().getFullYear());
+  const thisYear = seasonOf(londonToday());
   const years = seasonYears(events);
-  return years.find(y => y <= thisYear) || years[years.length - 1] || thisYear;
+  const base = years.find(y => y <= thisYear) || years[years.length - 1] || thisYear;
+  if (seasonOver(events, base)) {
+    const next = years.filter(y => y > base).sort()[0];
+    if (next) return next;
+  }
+  return base;
 }
 
 // Seasons that can have standings: this one and every one before it.
@@ -194,9 +216,28 @@ function countingRoundsNote(countingRounds, leaderboard) {
   return `Best ${countingRounds} rounds count toward the Order of Merit.`;
 }
 
-function renderLeaderboardTable(container, leaderboard) {
+// What the table says before a season's first round: when it starts,
+// that everyone's on zero, and last season's champion with a link to
+// last season's final table.
+function seasonNotStartedHtml(events, results, season, rules, prevLink) {
+  const first = seasonRounds(events)
+    .filter(e => !e.is_private && !e.is_practice && seasonOf(e.event_date) === season && e.event_date >= londonToday())
+    .sort((a, b) => a.event_date.localeCompare(b.event_date))[0];
+  const prev = seasonYears(events).filter(y => y < season)[0];
+  const prevTable = prev ? buildLeaderboard(resultsInSeason(results, prev), rules || {}) : [];
+  const champ = prevTable[0];
+  const when = first ? new Date(first.event_date + "T12:00:00").toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" }) : "";
+  return `<div class="empty-state season-fresh">
+    <p><strong>The ${escapeHtml(season)} season starts soon.</strong>${first ? ` ${escapeHtml(first.name)} is at ${escapeHtml(first.venue && first.venue !== "TBC" ? first.venue : "a venue to be confirmed")} on ${escapeHtml(when)}.` : ""} Everyone starts on zero.</p>
+    ${champ ? `<p>${escapeHtml(prev)} Order of Merit champion: <strong>${escapeHtml(champ.name)}</strong>, ${champ.totalPoints} points.</p>` : ""}
+    ${prev && prevLink ? `<p><a class="btn btn-outline" href="${escapeHtml(prevLink(prev))}">See the final ${escapeHtml(prev)} table</a></p>` : ""}
+  </div>`;
+}
+
+function renderLeaderboardTable(container, leaderboard, opts) {
   if (!leaderboard.length) {
-    container.innerHTML = `<div class="empty-state">No rounds logged yet this season. Check back after the first fixture!</div>`;
+    container.innerHTML = opts && opts.emptyHtml ? opts.emptyHtml
+      : `<div class="empty-state">No rounds logged yet this season. Check back after the first fixture!</div>`;
     return;
   }
 

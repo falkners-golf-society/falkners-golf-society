@@ -317,7 +317,7 @@
     view.innerHTML = `<div class="loading">Loading rounds…</div>`;
     const me = app.user.id;
     const [{ data: events, error }, { data: setups }, { data: prof }, { data: mine }, practiceRes] = await Promise.all([
-      client.from("events").select("id, name, venue, event_date, tee_time, format, hidden, is_trip").eq("hidden", false).order("event_date"),
+      client.from("events").select("id, name, venue, event_date, tee_time, format, hidden, is_trip, results_entered").eq("hidden", false).order("event_date"),
       client.from("event_scoring").select("event_id, status"),
       client.from("profiles").select("display_name").eq("id", me).maybeSingle(),
       client.from("players").select("id").eq("profile_id", me),
@@ -342,12 +342,20 @@
     const status = new Map((setups || []).map(s => [s.event_id, s.status]));
     const today = londonToday();
     const live = events.filter(e => status.get(e.id) === "live");
-    const upcoming = events.filter(e => e.event_date >= today && status.get(e.id) !== "live");
-    const past = events.filter(e => e.event_date < today && status.get(e.id) !== "live").reverse();
+    // A round that finished today counts as played, not coming up.
+    const done = e => e.event_date < today || status.get(e.id) === "final" || e.results_entered === true;
+    const upcoming = events.filter(e => !done(e) && status.get(e.id) !== "live");
+    const past = events.filter(e => done(e) && status.get(e.id) !== "live").reverse();
 
     // This season's rounds still to come are listed; next season's sit
     // under their own heading, folded, so they don't push this season down.
-    const thisYear = today.slice(0, 4);
+    // The season moves on once its last round is played and the results
+    // are in (the same rule as the website), so a finished season's rounds
+    // fold away under a button of their own.
+    const thisYear = typeof currentSeason === "function" ? currentSeason(events) : today.slice(0, 4);
+    const pastNow = past.filter(e => e.event_date.slice(0, 4) >= thisYear);
+    const pastYears = [...new Set(past.filter(e => e.event_date.slice(0, 4) < thisYear).map(e => e.event_date.slice(0, 4)))].sort().reverse();
+    const pastBySeason = pastYears.map(y => [y, past.filter(e => e.event_date.slice(0, 4) === y)]);
     const coming = live.length ? upcoming : upcoming.slice(1);
     const comingNow = coming.filter(e => e.event_date.slice(0, 4) <= thisYear);
     const laterYears = [...new Set(coming.filter(e => e.event_date.slice(0, 4) > thisYear).map(e => e.event_date.slice(0, 4)))].sort();
@@ -384,8 +392,10 @@
         ${practice.map(e => roundItem(e, status, playing)).join("")}
         ${app.committee && app.practiceOn ? `<button class="btn ghost block practice-new" data-action="practice-new">＋ New practice round</button>
           <p class="small muted practice-note">Score from anywhere — no GPS needed. Practice rounds never reach the website, the Order of Merit, records or handicaps.</p>` : ""}` : ""}
-      ${past.length ? `<div class="section-label">Played</div>${past.slice(0, 4).map(e => roundItem(e, status, playing)).join("")}
-        ${past.length > 4 ? `<details class="more-rounds"><summary>All ${past.length} played rounds</summary>${past.slice(4).map(e => roundItem(e, status, playing)).join("")}</details>` : ""}` : ""}`;
+      ${pastNow.length ? `<div class="section-label">Played</div>${pastNow.slice(0, 4).map(e => roundItem(e, status, playing)).join("")}
+        ${pastNow.length > 4 ? `<details class="more-rounds"><summary>All ${pastNow.length} played rounds</summary>${pastNow.slice(4).map(e => roundItem(e, status, playing)).join("")}</details>` : ""}` : ""}
+      ${pastBySeason.length ? `<div class="section-label">Past seasons</div>
+        ${pastBySeason.map(([y, list]) => `<details class="more-rounds past-season"><summary>${y} season · ${list.length} round${list.length === 1 ? "" : "s"} played</summary>${list.map(e => roundItem(e, status, playing)).join("")}</details>`).join("")}` : ""}`;
     loadLastScoreRank(myResults.data || [], events, myPlayers);
     const heroEv = live[0] || upcoming[0];
     if (heroEv && window.FalknersWeather) window.FalknersWeather.forRound({ venue: heroEv.venue, date: heroEv.event_date, time: heroEv.tee_time }).then(f => {
@@ -494,7 +504,7 @@
     const [res, set, evs] = await Promise.all([
       client.from("results").select("*, players(name, handicap, profile_id), events(name, event_date)"),
       client.from("league_settings").select("counting_rounds").maybeSingle(),
-      client.from("events").select("id, event_date, is_trip, hidden, is_private, is_practice"),
+      client.from("events").select("id, name, venue, event_date, is_trip, hidden, is_private, is_practice, results_entered"),
     ]);
     if (res.error) throw res.error;
     const events = evs.data || [];
@@ -504,7 +514,25 @@
     const rows = seasons ? resultsInSeason(res.data || [], season) : res.data || [];
     const countingRounds = set.data ? set.data.counting_rounds : null;
     const table = typeof buildLeaderboard === "function" ? buildLeaderboard(rows, { countingRounds }) : [];
-    return { table, results: rows, countingRounds, season, years };
+    // Before a season's first round: last season's champion, and the round it starts with.
+    let prev = null, first = null;
+    if (!table.length && seasons) {
+      const py = seasonYears(events).filter(y => y < season)[0];
+      if (py && typeof buildLeaderboard === "function") {
+        const pt = buildLeaderboard(resultsInSeason(res.data || [], py), { countingRounds });
+        if (pt.length) prev = { year: py, champ: pt[0] };
+      }
+      first = seasonRounds(events).filter(e => !e.is_private && !e.is_practice && e.event_date.slice(0, 4) === season)
+        .sort((a, b) => a.event_date.localeCompare(b.event_date))[0] || null;
+    }
+    return { table, results: rows, countingRounds, season, years, prev, first };
+  }
+
+  // Before a season's first round: when it starts, and last season's champion.
+  function freshSeasonNote(d) {
+    const f = d.first;
+    return `<p class="small" style="margin:6px 0 0">${f ? `The season starts with <b>${esc(f.name)}</b>${f.venue && f.venue !== "TBC" ? ` at ${esc(f.venue)}` : ""} on <b>${esc(fmtDate(f.event_date))}</b>. ` : ""}Everyone starts on zero.</p>
+      ${d.prev ? `<p class="small muted" style="margin:6px 0 0">🏆 ${d.prev.year} champion: <b>${esc(d.prev.champ.name)}</b>, ${d.prev.champ.totalPoints} pts</p>` : ""}`;
   }
 
   function seasonRow(e, i, mine) {
@@ -526,8 +554,8 @@
       <a class="back-link" href="#/">‹ Home</a>
       <h1>Order of Merit${d.season ? " " + d.season : ""}</h1>
       ${d.years.length > 1 ? `<div class="subtabs">${d.years.map(y => `<button data-action="oom-year" data-year="${y}" aria-selected="${y === d.season}">${y}</button>`).join("")}</div>` : ""}
-      <p class="small muted" style="margin-top:-4px">Stableford points across the season${d.countingRounds ? ` · best ${d.countingRounds} rounds count` : ""}. Each season runs January to December and starts fresh. Arrows show the move since the last round.</p>
-      ${top ? leaderCard("Leading the season", esc(top.name), top.totalPoints, "pts", `${top.rounds} round${top.rounds === 1 ? "" : "s"}`) : ""}
+      <p class="small muted" style="margin-top:-4px">Stableford points across the season${d.countingRounds ? ` · best ${d.countingRounds} rounds count` : ""}. Each season starts fresh once the last one's final round is in. Arrows show the move since the last round.</p>
+      ${top ? leaderCard("Leading the season", esc(top.name), top.totalPoints, "pts", `${top.rounds} round${top.rounds === 1 ? "" : "s"}`) : d.prev || d.first ? `<div class="card">${freshSeasonNote(d)}</div>` : ""}
       <div class="card board-card"><table class="board"><thead><tr><th></th><th colspan="2">Player</th><th class="num">Pts</th></tr></thead>
         <tbody>${d.table.map((e, i) => seasonRow(e, i, e.profileId === me)).join("") || `<tr><td colspan="4" class="muted">No results yet.</td></tr>`}</tbody></table>
         <p class="small muted" style="margin:10px 0 0">Tap a player for their stats.</p></div>`;
@@ -538,7 +566,13 @@
     if (!el) return;
     try {
       const d = await loadSeason();
-      if (!d.table.length) { el.remove(); return; }
+      if (!d.table.length) {
+        if (!d.prev && !d.first) { el.remove(); return; }
+        el.innerHTML = `<div class="row"><h2 style="margin:0">Order of Merit${d.season ? " " + d.season : ""}</h2><span class="spacer"></span><a class="mv-link" href="#/season">Full table ›</a></div>
+          ${freshSeasonNote(d)}
+          ${d.prev ? `<button class="btn ghost block" style="margin-top:10px" data-action="oom-open" data-year="${d.prev.year}">${d.prev.year} final table</button>` : ""}`;
+        return;
+      }
       const me = app.user.id;
       const i = d.table.findIndex(e => e.profileId === me);
       const rows = d.table.slice(0, 3).map((e, n) => seasonRow(e, n, e.profileId === me)).join("") + (i > 2 ? seasonRow(d.table[i], i, true) : "");
@@ -4874,7 +4908,7 @@
   async function loadRecords() {
     const [res, evs, prizes, hs, setups] = await Promise.all([
       client.from("results").select("event_id, player_id, points, gross_score, players(name, profile_id)"),
-      client.from("events").select("id, name, venue, event_date, hidden, is_trip, is_private, is_practice"),
+      client.from("events").select("id, name, venue, event_date, hidden, is_trip, is_private, is_practice, results_entered"),
       client.from("event_prizes").select("*"),
       client.from("hole_scores").select("event_id, player_id, hole, strokes, picked_up"),
       client.from("event_scoring").select("event_id, tee_id"),
@@ -4903,7 +4937,9 @@
     // January; All time and earlier seasons are a tap away.
     const nowSeason = typeof currentSeason === "function" ? currentSeason(d.events) : years[0];
     if (nowSeason && !years.includes(nowSeason)) { years.push(nowSeason); years.sort().reverse(); }
-    if (!records.year) records.year = nowSeason || "all";
+    // Before the new season's first round, open on the last season played.
+    const withResults = [...new Set(d.events.filter(e => played.has(e.id)).map(e => e.event_date.slice(0, 4)))].sort().reverse();
+    if (!records.year) records.year = (withResults.includes(nowSeason) ? nowSeason : withResults[0]) || nowSeason || "all";
     const inYear = id => { const e = evById.get(id); return e && (records.year === "all" || e.event_date.startsWith(records.year)); };
     const res = d.results.filter(r => r.points != null && inYear(r.event_id));
     const nameOf = id => { const p = d.players.find(x => x.id === id); return p ? p.name : "?"; };
@@ -7276,6 +7312,7 @@
       case "print": printPack(el); break;
       case "rec-year": records.year = el.dataset.year; drawRecords(); break;
       case "oom-year": app.oomYear = el.dataset.year; renderSeason(); break;
+      case "oom-open": app.oomYear = el.dataset.year; if (location.hash === "#/season") renderSeason(); else location.hash = "#/season"; break;
       case "rc-tab": rc.tab = el.dataset.tab; if (rc.tab === "setup") await rcEnsureTees(); drawRyder(); window.scrollTo(0, 0); break;
       case "rc-create": await rcDo(client.from("rc_cups").insert({ event_id: rc.data.id }), "Ryder Cup set up — now name the teams"); rc.tab = "setup"; await rcEnsureTees(); drawRyder(); break;
       case "rc-save-cup": await rcDo(client.from("rc_cups").update({ team1_name: $("#rc-n1").value.trim() || "Team 1", team2_name: $("#rc-n2").value.trim() || "Team 2",

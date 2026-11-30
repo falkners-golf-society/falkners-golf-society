@@ -49,6 +49,8 @@ document.addEventListener("DOMContentLoaded", async () => {
   selectedYear = target ? yearOf(target) : years[0];
 
   renderYearTabs(years);
+  const h = document.getElementById("results-season");
+  if (h && selectedYear) h.textContent = selectedYear;
   renderSeason();
   wireAccordion(listEl);
 
@@ -74,6 +76,8 @@ function selectYear(year) {
     b.classList.toggle("is-active", on);
     b.setAttribute("aria-pressed", on);
   });
+  const h = document.getElementById("results-season");
+  if (h) h.textContent = selectedYear;
   renderSeason();
 }
 
