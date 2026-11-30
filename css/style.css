@@ -1435,3 +1435,7 @@ input[type="date"]::-webkit-date-and-time-value, input[type="time"]::-webkit-dat
 .rca-updating { margin: -4px 0 8px; }
 .rca-spin { width: 16px; height: 16px; border-radius: 50%; border: 2px solid var(--line); border-top-color: var(--navy); animation: rca-spin .8s linear infinite; }
 @keyframes rca-spin { to { transform: rotate(360deg); } }
+.rca .rca-back { flex: 0 0 auto; color: #fff; font-weight: 700; font-size: .9rem; text-decoration: none; padding: 10px 12px; border: 1.5px solid rgba(255,255,255,.35); border-radius: 10px; white-space: nowrap; }
+.rca .rca-back:hover, .rca .rca-back:focus-visible { background: rgba(255,255,255,.12); }
+.rca-backlink { display: inline-block; margin: 0 0 14px; font-weight: 700; color: var(--navy); text-decoration: none; }
+@media (max-width: 420px) { .rca .rca-nav label { display: none; } }

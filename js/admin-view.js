@@ -127,7 +127,11 @@
                  TABS.forEach(function (t) { if (t.id === saved) valid = true; });
                  /* Always open on the Overview: it's the summary of everything
                     else, and every item on it links to the right tab. */
-                 show(sectionFor("Overview") ? "overview" : (valid ? saved : "results"));
+                 /* A link like admin.html#ryder opens that tab instead. */
+                 var hashTab = (location.hash || "").replace("#", "");
+                 var hashValid = false;
+                 TABS.forEach(function (t) { if (t.id === hashTab) hashValid = true; });
+                 show(hashValid ? hashTab : sectionFor("Overview") ? "overview" : (valid ? saved : "results"));
          } else {
                  apply();
          }

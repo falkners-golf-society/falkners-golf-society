@@ -170,6 +170,7 @@
       ${fromCache ? `<p class="rca-updating"><span class="rca-spin"></span> Updating…</p>` : ""}
       <p class="rca-sub">${esc(e.venue || "")}${e.event_date ? ` · ${fmtDate(e.event_date)}` : ""}${d.details.end_date ? ` to ${fmtDate(d.details.end_date)}` : ""} · ${t.rows.length} going · ${money(t.cost)} a head</p>
       <nav class="rca-nav" aria-label="Sections">
+        <a class="rca-back" href="admin.html#ryder" aria-label="Back to committee admin">‹ Admin</a>
         <label for="rca-jump">Go to</label>
         <select id="rca-jump">${nav.map(([id, l]) => `<option value="${id}">${l}</option>`).join("")}</select>
       </nav>
