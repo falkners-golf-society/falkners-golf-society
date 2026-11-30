@@ -15,8 +15,12 @@
 
 (function () {
   "use strict";
+  if (typeof window.supabase === "undefined" || typeof SUPABASE_URL === "undefined") return;
+  // On the Ryder Cup admin page this runs the page. On the main admin page
+  // (no #rca-root) it just loads the Ryder Cup data in the background, so the
+  // Ryder Cup page opens instantly when you tap the button.
   const root = document.getElementById("rca-root");
-  if (!root || typeof window.supabase === "undefined") return;
+  const PREFETCH = !root;
   const db = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 
   const FORMATS = { fourball: "Fourballs", foursome: "Foursomes", single: "Singles" };
@@ -402,7 +406,7 @@
   const val = sel => { const el = $(sel); return el ? el.value.trim() : ""; };
   const numOrNull = v => (v === "" || v == null ? null : Number(v));
 
-  root.addEventListener("click", async ev => {
+  if (root) root.addEventListener("click", async ev => {
     const b = ev.target.closest("[data-act]");
     if (!b) return;
     const a = b.dataset.act, p = b.dataset.p, id = b.dataset.id;
@@ -503,7 +507,7 @@
     }
   });
 
-  root.addEventListener("change", async ev => {
+  if (root) root.addEventListener("change", async ev => {
     const el = ev.target;
     if (el.id === "rca-jump") {
       const target = document.getElementById(el.value), bar = $(".rca-nav");
@@ -547,5 +551,26 @@
   }
   window.addEventListener("scroll", spy, { passive: true });
 
-  start().catch(e => { root.innerHTML = `<div class="card status-msg err">Couldn't load the Ryder Cup: ${esc(e.message || e)}</div>`; });
+  async function prefetch() {
+    const { data: { session } } = await db.auth.getSession();
+    if (!session) { cacheClear(); return; }
+    me = session.user;
+    const [okRes, tripsRes] = await Promise.all([
+      db.rpc("is_trip_admin"),
+      db.from("events").select("id, event_date").eq("is_trip", true).order("event_date", { ascending: false }),
+    ]);
+    if (!okRes.data) { cacheClear(); return; }
+    const trips = tripsRes.data || [];
+    if (!trips.length) return;
+    const upcoming = trips.filter(t => t.event_date >= today()).sort((a, b) => a.event_date.localeCompare(b.event_date))[0];
+    await fetchRaw((upcoming || trips[0]).id);
+  }
+
+  if (PREFETCH) {
+    // Give the admin page a head start on its own loading first.
+    const go = () => setTimeout(() => prefetch().catch(() => {}), 2500);
+    if (document.readyState === "complete") go(); else window.addEventListener("load", go);
+  } else {
+    start().catch(e => { root.innerHTML = `<div class="card status-msg err">Couldn't load the Ryder Cup: ${esc(e.message || e)}</div>`; });
+  }
 })();
