@@ -1439,3 +1439,4 @@ input[type="date"]::-webkit-date-and-time-value, input[type="time"]::-webkit-dat
 .rca .rca-back:hover, .rca .rca-back:focus-visible { background: rgba(255,255,255,.12); }
 .rca-backlink { display: inline-block; margin: 0 0 14px; font-weight: 700; color: var(--navy); text-decoration: none; }
 @media (max-width: 420px) { .rca .rca-nav label { display: none; } }
+.rca-badge.claim { background: rgba(27,58,108,.10); color: var(--navy); border: 1px dashed var(--navy); }

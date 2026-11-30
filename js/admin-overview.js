@@ -61,6 +61,7 @@
   // Jumping to where the work is done
   // ---------------------------------------------------------------
   function goTo(t) {
+    if (t.url) { location.href = t.url; return; }
     if (window.fgsAdminShow && t.tab) window.fgsAdminShow(t.tab);
     var target = null;
     if (t.select) {
@@ -265,7 +266,7 @@
 
     m.trips.forEach(function (ev) {
       var s = m.perEvent.get(ev.id);
-      if (s && s.claimed) add("warn", "Trip", "<b>" + esc(ev.name) + ":</b> <b>" + s.claimed + "</b> say they've paid, waiting to be confirmed", { tab: "ryder", el: "trip-payment-breakdown" }, "Confirm");
+      if (s && s.claimed) add("warn", "Trip", "<b>" + esc(ev.name) + ":</b> <b>" + s.claimed + "</b> say they've paid, waiting to be confirmed", { url: "ryder-cup-admin.html?event=" + ev.id + "#rca-going" }, "Open");
     });
 
     var order = { bad: 0, warn: 1, info: 2 };

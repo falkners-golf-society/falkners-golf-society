@@ -99,7 +99,7 @@
   async function load() { build(await fetchRaw(eventId)); }
 
   async function fetchRaw(id) {
-    const [ev, det, mon, att, pls, ent, exp, cup, team, sess, mat, tees, rooms, lifts] = await Promise.all([
+    const [ev, det, mon, att, pls, ent, exp, cup, team, sess, mat, tees, rooms, lifts, claims] = await Promise.all([
       db.from("events").select("*").eq("id", id).single(),
       db.from("trip_details").select("*").eq("event_id", id).maybeSingle(),
       db.from("trip_money").select("*").eq("event_id", id).maybeSingle(),
@@ -114,9 +114,11 @@
       db.from("course_tees").select("id, name, courses(name)").order("name"),
       db.from("trip_rooms").select("*").eq("event_id", id).order("position").order("created_at"),
       db.from("trip_lifts").select("*").eq("event_id", id).order("position").order("created_at"),
+      // Who's told the website "I've paid" (committee-only view).
+      db.from("attendance_payments").select("id, payment_status").eq("event_id", id),
     ]);
     if (ev.error) throw ev.error;
-    const raw = { ev: ev.data, det: det.data, mon: mon.data, att: att.data, pls: pls.data, ent: ent.data, exp: exp.data, cup: cup.data, team: team.data, sess: sess.data, mat: mat.data, tees: tees.data, rooms: rooms.data, lifts: lifts.data };
+    const raw = { ev: ev.data, det: det.data, mon: mon.data, att: att.data, pls: pls.data, ent: ent.data, exp: exp.data, cup: cup.data, team: team.data, sess: sess.data, mat: mat.data, tees: tees.data, rooms: rooms.data, lifts: lifts.data, claims: claims.error ? [] : claims.data };
     if (me) cacheSet({ user: me.id, eventId: id, raw });
     return raw;
   }
@@ -127,10 +129,11 @@
     const players = (pls.data || []).filter(p => !p.guest_event_id);
     const byId = new Map(players.map(p => [p.id, p]));
     const byProfile = new Map(players.filter(p => p.profile_id).map(p => [p.profile_id, p]));
+    const claimedIds = new Set((raw.claims || []).filter(c => c.payment_status === "claimed").map(c => c.id));
     const going = [];
     (att.data || []).forEach(a => {
       const p = a.player_id ? byId.get(a.player_id) : byProfile.get(a.profile_id);
-      if (p && !going.some(g => g.pid === p.id)) going.push({ pid: p.id, name: p.name, attId: a.id, status: a.status, handicap: p.handicap });
+      if (p && !going.some(g => g.pid === p.id)) going.push({ pid: p.id, name: p.name, attId: a.id, status: a.status, handicap: p.handicap, claimed: claimedIds.has(a.id) });
     });
     going.sort((a, b) => a.name.localeCompare(b.name));
     d = {
@@ -224,7 +227,7 @@
         <tbody>${rows.map(r => {
           const s = statusOf(r.paid, t.cost), hist = d.entries.filter(x => x.player_id === r.pid);
           return `<tr class="st-${s}">
-            <td><b>${esc(r.name)}</b><br><span class="rca-badge ${s}">${label[s]}</span>${hist.length ? ` <button type="button" class="rca-link" data-act="hist" data-p="${r.pid}">${openHist.has(r.pid) ? "Hide" : hist.length + " payment" + (hist.length === 1 ? "" : "s")}</button>` : ""}</td>
+            <td><b>${esc(r.name)}</b><br><span class="rca-badge ${s}">${label[s]}</span>${r.claimed && s !== "full" ? ` <span class="rca-badge claim" title="They've told the website they've paid. Record what they paid to clear this.">Says they've paid</span>` : ""}${hist.length ? ` <button type="button" class="rca-link" data-act="hist" data-p="${r.pid}">${openHist.has(r.pid) ? "Hide" : hist.length + " payment" + (hist.length === 1 ? "" : "s")}</button>` : ""}</td>
             <td data-l="Paid">${money(r.paid)}</td>
             <td data-l="Owes">${t.cost ? money(Math.max(0, t.cost - r.paid)) : "–"}</td>
             ${s === "full" ? `<td class="rca-pay done"><span class="small">✓ Paid in full</span></td>` : `<td class="rca-pay"><input type="number" min="0" step="0.01" placeholder="£" data-amt="${r.pid}" aria-label="Amount for ${esc(r.name)}"><input type="date" value="${today()}" data-date="${r.pid}" aria-label="Date paid"><button type="button" class="btn btn-outline" data-act="pay" data-p="${r.pid}">Add</button>${t.cost && r.paid < t.cost ? `<button type="button" class="rca-link" data-act="pay-rest" data-p="${r.pid}" data-amount="${t.cost - r.paid}">Pay off the ${money(t.cost - r.paid)}</button>` : ""}</td>`}
@@ -420,7 +423,14 @@
         if (a === "pay-rest" && !confirm(`Record ${money(amount)} from ${name}? That pays them in full.`)) break;
         if (a === "pay" && owes != null && amount > owes && !confirm(`${name} only owes ${money(owes)}. Record ${money(amount)} anyway?`)) break;
         b.disabled = true; b.textContent = "Saving…";
-        await run(db.from("payment_entries").insert({ event_id: eventId, player_id: p, amount, paid_on: val(`[data-date="${p}"]`) || today(), recorded_by: me.id }), `${money(amount)} from ${name} recorded.`);
+        const g = d.going.find(x => x.pid === p);
+        const full = t.cost && paidBy(p) + amount >= t.cost;
+        const { error: payErr } = await db.from("payment_entries").insert({ event_id: eventId, player_id: p, amount, paid_on: val(`[data-date="${p}"]`) || today(), recorded_by: me.id });
+        if (payErr) { say("Couldn't save: " + payErr.message, true); await load(); render(); break; }
+        // Recording a payment answers any "I've paid" they sent; paid in full also marks them confirmed.
+        if (g && g.attId) await db.from("attendance").update(full ? { payment_status: "confirmed", payment_confirmed_at: new Date().toISOString(), payment_confirmed_by: me.id } : { payment_status: "unpaid" }).eq("id", g.attId);
+        say(`${money(amount)} from ${name} recorded.${full ? " Paid in full." : ""}`);
+        await load(); render();
         break;
       }
       case "del-pay": if (confirm(`Delete the payment of ${b.dataset.what}? This can't be undone.`)) await run(db.from("payment_entries").delete().eq("id", id), "Payment deleted."); break;
