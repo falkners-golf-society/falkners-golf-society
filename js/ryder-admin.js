@@ -49,18 +49,40 @@
   }
 
   // ---------- loading ----------
+  // The last thing this page loaded is kept on this device, so it opens
+  // straight away next time and then quietly updates. It's wiped if you're
+  // signed out or not on the committee.
+  const CACHE = "fgs-rca-cache";
+  const cacheGet = () => { try { return JSON.parse(localStorage.getItem(CACHE) || "null"); } catch (e) { return null; } };
+  const cacheSet = v => { try { localStorage.setItem(CACHE, JSON.stringify(v)); } catch (e) { /* full or blocked: fine */ } };
+  const cacheClear = () => { try { localStorage.removeItem(CACHE); } catch (e) { /* fine */ } };
+  let fromCache = false;
+
   async function start() {
     const { data: { session } } = await db.auth.getSession();
     if (!session) {
+      cacheClear();
       root.innerHTML = `<div class="card"><p>Sign in on the committee admin page first, then come back here.</p><a class="btn" href="admin.html">Go to committee admin</a></div>`;
       return;
     }
     me = session.user;
-    const { data: ok } = await db.rpc("is_trip_admin");
-    if (!ok) { root.innerHTML = `<div class="card"><p>This page is for the committee only.</p></div>`; return; }
-    const { data: trips } = await db.from("events").select("id, name, event_date").eq("is_trip", true).order("event_date", { ascending: false });
-    if (!trips || !trips.length) { root.innerHTML = `<div class="card"><p>There's no Ryder Cup or trip set up yet. Add one as a fixture first, ticked as a trip.</p></div>`; return; }
     const want = new URLSearchParams(location.search).get("event");
+    const cached = cacheGet();
+    if (cached && cached.user === me.id && (!want || want === cached.eventId)) {
+      eventId = cached.eventId; build(cached.raw); fromCache = true; render();
+    } else {
+      root.innerHTML = `<div class="rca-loading"><span class="rca-spin"></span> Loading the trip…</div>`;
+    }
+    // Who you are, which trips there are and the trip itself, all at once.
+    const guess = want || (cached && cached.user === me.id ? cached.eventId : null);
+    const [okRes, tripsRes, early] = await Promise.all([
+      db.rpc("is_trip_admin"),
+      db.from("events").select("id, name, event_date").eq("is_trip", true).order("event_date", { ascending: false }),
+      guess ? fetchRaw(guess).catch(() => null) : Promise.resolve(null),
+    ]);
+    if (!okRes.data) { cacheClear(); root.innerHTML = `<div class="card"><p>This page is for the committee only.</p></div>`; return; }
+    const trips = tripsRes.data;
+    if (!trips || !trips.length) { root.innerHTML = `<div class="card"><p>There's no Ryder Cup or trip set up yet. Add one as a fixture first, ticked as a trip.</p></div>`; return; }
     const upcoming = trips.filter(t => t.event_date >= today()).sort((a, b) => a.event_date.localeCompare(b.event_date))[0];
     eventId = (trips.find(t => t.id === want) || upcoming || trips[0]).id;
     if (trips.length > 1) {
@@ -69,12 +91,14 @@
       pick.innerHTML = `<label class="small">Trip <select id="rca-trip">${trips.map(t => `<option value="${t.id}" ${t.id === eventId ? "selected" : ""}>${esc(t.name)}</option>`).join("")}</select></label>`;
       $("#rca-trip").addEventListener("change", e => { history.replaceState(null, "", "?event=" + e.target.value); eventId = e.target.value; load().then(render); });
     }
-    await load();
+    if (early && guess === eventId) build(early); else await load();
+    fromCache = false;
     render();
   }
 
-  async function load() {
-    const id = eventId;
+  async function load() { build(await fetchRaw(eventId)); }
+
+  async function fetchRaw(id) {
     const [ev, det, mon, att, pls, ent, exp, cup, team, sess, mat, tees, rooms, lifts] = await Promise.all([
       db.from("events").select("*").eq("id", id).single(),
       db.from("trip_details").select("*").eq("event_id", id).maybeSingle(),
@@ -92,6 +116,14 @@
       db.from("trip_lifts").select("*").eq("event_id", id).order("position").order("created_at"),
     ]);
     if (ev.error) throw ev.error;
+    const raw = { ev: ev.data, det: det.data, mon: mon.data, att: att.data, pls: pls.data, ent: ent.data, exp: exp.data, cup: cup.data, team: team.data, sess: sess.data, mat: mat.data, tees: tees.data, rooms: rooms.data, lifts: lifts.data };
+    if (me) cacheSet({ user: me.id, eventId: id, raw });
+    return raw;
+  }
+
+  function build(raw) {
+    const r = k => ({ data: raw[k] });
+    const [ev, det, mon, att, pls, ent, exp, cup, team, sess, mat, tees, rooms, lifts] = ["ev", "det", "mon", "att", "pls", "ent", "exp", "cup", "team", "sess", "mat", "tees", "rooms", "lifts"].map(r);
     const players = (pls.data || []).filter(p => !p.guest_event_id);
     const byId = new Map(players.map(p => [p.id, p]));
     const byProfile = new Map(players.filter(p => p.profile_id).map(p => [p.profile_id, p]));
@@ -135,6 +167,7 @@
     $("#rca-title").textContent = e.name;
     const nav = [["rca-money", "Money"], ["rca-going", "Who's going"], ["rca-out", "Paid out"], ["rca-details", "Trip details"], ["rca-teams", "Teams"], ["rca-matches", "Matches"], ["rca-rooms", "Rooms"], ["rca-lifts", "Lifts"]];
     root.innerHTML = `
+      ${fromCache ? `<p class="rca-updating"><span class="rca-spin"></span> Updating…</p>` : ""}
       <p class="rca-sub">${esc(e.venue || "")}${e.event_date ? ` · ${fmtDate(e.event_date)}` : ""}${d.details.end_date ? ` to ${fmtDate(d.details.end_date)}` : ""} · ${t.rows.length} going · ${money(t.cost)} a head</p>
       <nav class="rca-nav" aria-label="Sections">
         <label for="rca-jump">Go to</label>

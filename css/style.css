@@ -1430,3 +1430,8 @@ input[type="date"]::-webkit-date-and-time-value, input[type="time"]::-webkit-dat
 .rca-toast.bad { background: #7A2331; }
 .rca-pay.done span { color: #2E7D32; font-weight: 600; }
 @media (max-width: 640px) { .rca-pay .rca-link { text-align: left; } .rca-table tbody td.rca-off { grid-column: 3; justify-self: end; } }
+.rca-loading, .rca-updating { display: flex; align-items: center; gap: 10px; color: var(--ink-soft); font-size: .9rem; }
+.rca-loading { padding: 30px 0; }
+.rca-updating { margin: -4px 0 8px; }
+.rca-spin { width: 16px; height: 16px; border-radius: 50%; border: 2px solid var(--line); border-top-color: var(--navy); animation: rca-spin .8s linear infinite; }
+@keyframes rca-spin { to { transform: rotate(360deg); } }
