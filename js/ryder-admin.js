@@ -194,7 +194,9 @@
     if (jumpBar) jumpBar.style.top = (h + 8) + "px";
     root.querySelectorAll(".rca-card").forEach(c => { c.style.scrollMarginTop = (h + 90) + "px"; });
     spy();
+    root.querySelectorAll("textarea.rca-todo-title").forEach(fit);
   }
+  function fit(t) { t.style.height = "auto"; t.style.height = t.scrollHeight + "px"; }
 
   function moneyCard(t) {
     return `<div class="card rca-card" id="rca-money">
@@ -253,13 +255,13 @@
         return `<div class="rca-todo st-${x.status}">
           <div class="rca-todo-top">
             <button type="button" class="rca-tick ${x.status === "done" ? "on" : ""}" data-act="todo-tick" data-id="${x.id}" aria-label="${x.status === "done" ? "Mark not done" : "Mark done"}">${x.status === "done" ? "✓" : ""}</button>
-            <input class="rca-todo-title" data-todo="${x.id}" data-field="title" value="${esc(x.title)}" aria-label="To-do">
-            <select data-todo="${x.id}" data-field="status" aria-label="Status">${Object.entries(STATUS).map(([k, l]) => `<option value="${k}" ${x.status === k ? "selected" : ""}>${l}</option>`).join("")}</select>
+            <textarea class="rca-todo-title" rows="1" data-todo="${x.id}" data-field="title" aria-label="To-do">${esc(x.title)}</textarea>
           </div>
           <div class="rca-todo-meta">
-            <label class="small">Due <input type="date" data-todo="${x.id}" data-field="due_on" value="${esc(x.due_on || "")}"></label>
-            ${late ? `<span class="rca-badge none">Overdue</span>` : ""}
+            <label>Status<select data-todo="${x.id}" data-field="status">${Object.entries(STATUS).map(([k, l]) => `<option value="${k}" ${x.status === k ? "selected" : ""}>${l}</option>`).join("")}</select></label>
+            <label>Due<input type="date" data-todo="${x.id}" data-field="due_on" value="${esc(x.due_on || "")}"></label>
           </div>
+          ${late ? `<span class="rca-badge none rca-late">Overdue</span>` : ""}
           <textarea data-todo="${x.id}" data-field="notes" rows="2" placeholder="Notes">${esc(x.notes || "")}</textarea>
           <div class="rca-chips">${who.map(pid => `<span class="rca-chip">${esc((d.byId.get(pid) || {}).name || "Unknown")}<button type="button" data-act="todo-unassign" data-id="${x.id}" data-p="${pid}" aria-label="Take them off this">×</button></span>`).join("") || `<span class="small">Nobody yet</span>`}</div>
           <div class="rca-inline">${picker(`data-todo-assign="${x.id}" aria-label="Give this to someone"`, who)}
@@ -587,6 +589,10 @@
     }
   });
 
+  if (root) root.addEventListener("input", ev => { if (ev.target.matches && ev.target.matches("textarea.rca-todo-title")) fit(ev.target); });
+  if (root) root.addEventListener("keydown", ev => {
+    if (ev.key === "Enter" && ev.target.matches && ev.target.matches("textarea.rca-todo-title")) { ev.preventDefault(); ev.target.blur(); }
+  });
   if (root) root.addEventListener("change", async ev => {
     const el = ev.target;
     if (el.id === "rca-jump") {

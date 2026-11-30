@@ -1456,3 +1456,20 @@ input[type="date"]::-webkit-date-and-time-value, input[type="time"]::-webkit-dat
 .rca-tick.on { background: #2E7D32; border-color: #2E7D32; }
 .rca .rca-form.wide label select { width: 100%; display: block; }
 .rca-backlink { display: block; width: fit-content; }
+/* To-do card: full-width wrapping name, then status and due date side by side */
+.rca-todo-top { align-items: flex-start; }
+.rca .rca-todo-title { flex: 1 1 auto; width: 100%; min-width: 0; resize: none; overflow: hidden; font-weight: 700; font-size: 17px; line-height: 1.35; padding: 3px 6px; border: 1px solid transparent; background: transparent; color: var(--navy); }
+.rca .rca-todo-title:focus { border-color: var(--line); background: #fff; }
+.rca-todo-meta { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.rca-todo-meta label { display: flex; flex-direction: column; align-items: stretch; gap: 4px; font-size: .75rem; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; color: var(--ink-soft); }
+.rca-todo-meta .rca-badge { text-transform: none; letter-spacing: 0; margin-left: 4px; }
+.rca .rca-todo-meta select, .rca .rca-todo-meta input[type=date], .rca input[type=date] { width: 100%; min-height: 44px; -webkit-appearance: none; appearance: none; background-color: #fff; color: var(--ink); text-align: left; }
+.rca .rca-todo-meta select { padding-right: 32px; background: #fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1l5 5 5-5' stroke='%231B3A6C' stroke-width='2' fill='none'/%3E%3C/svg%3E") no-repeat right 12px center; }
+.rca input[type=date]::-webkit-date-and-time-value { text-align: left; }
+.rca-tick { margin-top: 2px; }
+.rca-todo .rca-inline { margin: 0; }
+.rca-todo .rca-inline select { flex: 1 1 0; min-width: 0; }
+.rca input, .rca select, .rca textarea { font-family: inherit; }
+.rca .rca-todo textarea:not(.rca-todo-title), .rca .rca-todo-meta select, .rca .rca-todo-meta input[type=date] { border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; }
+.rca .rca-todo-meta select { padding-right: 32px; }
+.rca-late { align-self: flex-start; }
