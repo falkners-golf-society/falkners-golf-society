@@ -338,6 +338,16 @@
       myPlayers.length ? client.from("results").select("event_id, points, gross_score").in("player_id", myPlayers) : Promise.resolve({ data: [] }),
     ]);
     const playing = new Set([...(byProfile.data || []), ...(byPlayer.data || [])].filter(a => !a.status || a.status === "playing").map(a => a.event_id));
+    // Trips you're going on (the Ryder Cup is kept off the fixture list),
+    // with what you've paid towards them. Only your own payments come back.
+    const tripIds = [...playing];
+    const { data: tripsData } = tripIds.length
+      ? await client.from("events").select("id, name, venue, event_date, cost").eq("is_trip", true).gte("event_date", londonToday()).in("id", tripIds).order("event_date")
+      : { data: [] };
+    const myTrips = tripsData || [];
+    const { data: tripPaid } = myTrips.length && myPlayers.length
+      ? await client.from("payment_entries").select("event_id, amount").in("event_id", myTrips.map(t => t.id)).in("player_id", myPlayers)
+      : { data: [] };
 
     const status = new Map((setups || []).map(s => [s.event_id, s.status]));
     const today = londonToday();
@@ -379,6 +389,11 @@
       ${pushTip()}
       ${heroCard(live[0] || upcoming[0], status, playing, today)}
       ${lastScoreCard(myResults.data || [], events)}
+      ${myTrips.map(t => { const cost = Number(t.cost) || 0, paid = (tripPaid || []).filter(x => x.event_id === t.id).reduce((a, x) => a + (Number(x.amount) || 0), 0);
+        return `<a class="card trip-card" href="#/ryder/${t.id}"><div class="row"><b>🏆 ${esc(t.name)}</b><span class="spacer"></span><span class="mv-link">Open ›</span></div>
+          <div class="small muted">${esc(t.venue || "")} · ${fmtDate(t.event_date, { weekday: "short", day: "numeric", month: "short" })}</div>
+          ${cost ? `<div class="rc-paybar" style="margin-top:8px"><i style="width:${Math.min(100, Math.round(paid / cost * 100))}%"></i></div>
+          <div class="small" style="margin-top:4px">${paid >= cost ? "✓ Paid in full" : `You've paid <b>£${paid.toLocaleString("en-GB")}</b> of £${cost.toLocaleString("en-GB")} · £${(cost - paid).toLocaleString("en-GB")} to go`}</div>` : ""}</a>`; }).join("")}
       <div class="card" id="season-card"><div class="loading" style="padding:12px">Loading the Order of Merit…</div></div>
       ${live.length > 1 ? `<div class="section-label">Live now</div>${live.slice(1).map(e => roundItem(e, status, playing)).join("")}` : ""}
       ${comingNow.length ? `<div class="section-label">Coming up</div>${comingNow.map(e => roundItem(e, status, playing)).join("")}` : ""}
@@ -3615,6 +3630,16 @@
       const pid = a.player_id || playersByProfile.get(a.profile_id);
       if (pid) d.onTrip.add(pid);
     });
+    // The trip itself: details, rooms and lifts, and your own payments
+    // (the database only ever hands a member their own).
+    d.mine = mineIds;
+    const [det, ent, rooms, lifts] = await Promise.all([
+      client.from("trip_details").select("*").eq("event_id", eventId).maybeSingle(),
+      mineIds.size ? client.from("payment_entries").select("amount, paid_on, player_id").eq("event_id", eventId).in("player_id", [...mineIds]).order("paid_on") : Promise.resolve({ data: [] }),
+      client.from("trip_rooms").select("*").eq("event_id", eventId).order("position"),
+      client.from("trip_lifts").select("*").eq("event_id", eventId).order("position"),
+    ]);
+    d.trip = { details: det.data || null, entries: ent.data || [], rooms: rooms.data || [], lifts: lifts.data || [] };
     const ids = d.matches.map(m => m.id);
     if (ids.length) {
       const { data: sc } = await client.from("rc_scores").select("*").in("match_id", ids);
@@ -3768,13 +3793,46 @@
     const head = `<div class="round-head"><a class="back-link" href="#/">‹ Rounds</a>
       <h1>${esc(d.event.name)}</h1><div class="muted small">${esc(d.event.venue || "")} · ${fmtDate(d.event.event_date, { weekday: "short", day: "numeric", month: "short", year: "numeric" })}</div></div>`;
     if (!d.cup) {
-      view.innerHTML = head + (d.canManage
+      view.innerHTML = head + rcTripCard(d) + (d.canManage
         ? `<div class="card"><h2>Set up the Ryder Cup</h2><p class="small muted">Name the two teams, pick the players, then add the sessions and matches. Players score their own matches live, and the team board keeps itself up to date.</p>
             <button class="btn gold block" data-action="rc-create">Set up the Ryder Cup</button></div>`
         : `<div class="card empty"><p>The teams haven't been announced yet.</p><p class="small">The committee will put the teams and matches up here before the weekend.</p></div>`);
       return;
     }
-    view.innerHTML = head + (rc.tab === "setup" && d.canManage ? rcSetupView(d) : rc.tab === "pick" && d.captainSide ? rcCaptainView(d) : rcBoardView(d));
+    view.innerHTML = head + (rc.tab === "matches" ? rcTripCard(d) : "") + (rc.tab === "setup" && d.canManage ? rcSetupView(d) : rc.tab === "pick" && d.captainSide ? rcCaptainView(d) : rcBoardView(d));
+  }
+
+  // "Your trip": what you've paid and what's left (yours only), your room
+  // and lift, and what the committee has put up about the trip.
+  function rcTripCard(d) {
+    const going = [...d.mine].some(id => d.onTrip.has(id));
+    const t = d.trip || {}, x = t.details || {};
+    if (!going && !d.canManage) return "";
+    const cost = Number(d.event.cost) || 0;
+    const paid = (t.entries || []).reduce((a, e) => a + (Number(e.amount) || 0), 0);
+    const left = Math.max(0, cost - paid);
+    const gbp = n => "£" + (Number(n) || 0).toLocaleString("en-GB", { maximumFractionDigits: 2 });
+    const nm = id => { const p = d.players.find(q => q.id === id); return p ? p.name : "Unknown"; };
+    const room = (t.rooms || []).find(r => (r.player_ids || []).some(id => d.mine.has(id)));
+    const lift = (t.lifts || []).find(l => d.mine.has(l.driver_id) || (l.passenger_ids || []).some(id => d.mine.has(id)));
+    const lines = s => esc(s).replace(/\n/g, "<br>");
+    return `<div class="card rc-trip">
+      <div class="row"><h2 style="margin:0">Your trip</h2><span class="spacer"></span>${d.canManage ? `<a class="mv-link" href="../ryder-cup-admin.html">Committee admin ›</a>` : ""}</div>
+      ${x.end_date ? `<p class="small muted" style="margin:4px 0 0">${fmtDate(d.event.event_date, { weekday: "short", day: "numeric", month: "short" })} to ${fmtDate(x.end_date, { weekday: "short", day: "numeric", month: "short" })}</p>` : ""}
+      ${going && cost ? `<div class="rc-pay ${left ? "" : "done"}">
+          <div><small>You've paid</small><b>${gbp(paid)}</b></div>
+          <div><small>${left ? "Still to pay" : "All paid"}</small><b>${left ? gbp(left) : "✓"}</b></div>
+          <div><small>Trip cost</small><b>${gbp(cost)}</b></div></div>
+        <div class="rc-paybar"><i style="width:${Math.min(100, Math.round(paid / cost * 100))}%"></i></div>
+        ${left && x.balance_due ? `<p class="small" style="margin:8px 0 0">Balance due by <b>${fmtDate(x.balance_due, { weekday: "short", day: "numeric", month: "long" })}</b>.</p>` : ""}
+        ${(t.entries || []).length ? `<details class="rc-payhist"><summary class="small">Your payments</summary>${t.entries.map(e => `<div class="row small"><span>${fmtDate(e.paid_on, { day: "numeric", month: "short", year: "numeric" })}</span><span class="spacer"></span><b>${gbp(e.amount)}</b></div>`).join("")}</details>` : ""}
+        <p class="small muted" style="margin:6px 0 0">Only you and the committee can see this.</p>` : ""}
+      ${room ? `<p class="small" style="margin:10px 0 0">🛏️ <b>${esc(room.name)}</b>: ${room.player_ids.map(nm).map(esc).join(", ")}${room.notes ? ` · ${esc(room.notes)}` : ""}</p>` : ""}
+      ${lift ? `<p class="small" style="margin:6px 0 0">🚗 ${d.mine.has(lift.driver_id) ? "You're driving" : `Lift with <b>${esc(nm(lift.driver_id))}</b>`}${(lift.passenger_ids || []).length ? ` · ${lift.passenger_ids.map(nm).map(esc).join(", ")}` : ""}${lift.leaving ? ` · leaving ${esc(lift.leaving)}` : ""}</p>` : ""}
+      ${x.accommodation ? `<p class="small" style="margin:10px 0 0"><b>Staying:</b> ${lines(x.accommodation)}</p>` : ""}
+      ${x.itinerary ? `<details class="rc-payhist" open><summary class="small">Itinerary</summary><p class="small" style="margin:6px 0 0">${lines(x.itinerary)}</p></details>` : ""}
+      ${x.member_notes ? `<p class="small" style="margin:10px 0 0">${lines(x.member_notes)}</p>` : ""}
+    </div>`;
   }
 
   function rcNames(d, ids, colour) {
