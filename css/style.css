@@ -1382,3 +1382,51 @@ input[type="date"]::-webkit-date-and-time-value, input[type="time"]::-webkit-dat
   .rca-pay input[type=date] { width: 130px; }
   .rca-pay input[type=number] { width: 70px; }
 }
+/* Section dropdown on the Ryder Cup admin page: stays at the top as you scroll */
+.rca .rca-nav { position: sticky; top: 0; z-index: 20; display: flex; align-items: center; gap: 10px; margin: 0 0 18px; padding: 10px 14px; background: var(--navy); border-radius: 12px; box-shadow: 0 6px 18px rgba(16,35,63,.18); }
+.rca .rca-nav label { color: var(--gold-light); font-size: .75rem; font-weight: 700; text-transform: uppercase; letter-spacing: .08em; white-space: nowrap; }
+.rca .rca-nav select { flex: 1; width: 100%; padding: 10px 40px 10px 14px; border-radius: 10px; border: 0; background: #fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='9' viewBox='0 0 14 9'%3E%3Cpath d='M1 1l6 6 6-6' stroke='%231B3A6C' stroke-width='2' fill='none'/%3E%3C/svg%3E") no-repeat right 14px center; -webkit-appearance: none; appearance: none; font: inherit; font-weight: 700; font-size: 1rem; color: var(--navy); cursor: pointer; }
+.rca-card { scroll-margin-top: 80px; }
+/* Filter pills */
+.rca-pills { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 10px; }
+.rca-pill { border: 1.5px solid var(--line); background: #fff; color: var(--navy); border-radius: 99px; padding: 6px 12px; font: inherit; font-size: .85rem; font-weight: 600; cursor: pointer; }
+.rca-pill b { margin-left: 4px; opacity: .7; }
+.rca-pill.on { background: var(--navy); border-color: var(--navy); color: #fff; }
+.rca-pill.on b { opacity: 1; }
+/* Phones: everything fits the width, nothing scrolls sideways, and inputs
+   are 16px so iPhones don't zoom in when you tap one */
+.rca input, .rca select, .rca textarea { font-size: 16px; }
+@media (max-width: 640px) {
+  .rca { overflow-x: clip; }
+  .rca-card { padding: 16px 14px; }
+  .rca-table-wrap { overflow: visible; }
+  .rca-table, .rca-table tbody, .rca-table tfoot { display: block; width: 100%; }
+  .rca-table tbody tr:not(.rca-hist) { display: grid; grid-template-columns: auto auto 1fr; gap: 4px 14px; align-items: center; padding: 12px 0; border-bottom: 1px solid var(--line); }
+  .rca-table tbody td { display: block; padding: 0; border: 0; min-width: 0; }
+  .rca-table tbody td:first-child { grid-column: 1 / -1; }
+  .rca-table tbody td.rca-off { text-align: right; }
+  .rca-table tbody td.rca-pay { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+  .rca-pay input[type=number] { flex: 0 0 76px; width: 76px; }
+  .rca-pay input[type=date] { flex: 1 1 0; min-width: 0; width: auto; }
+  .rca-pay .btn { flex: 0 0 auto; }
+  .rca-pay .rca-link { flex-basis: 100%; }
+  .rca-table tr.rca-hist { display: block; }
+  .rca-table tr.rca-hist td { display: block; padding: 6px 8px; }
+  .rca-table tfoot tr { display: flex; flex-wrap: wrap; gap: 4px 14px; padding: 10px 0; }
+  .rca-table tfoot td { padding: 0; }
+  .rca-tiles { grid-template-columns: 1fr 1fr; gap: 8px; }
+  .rca-tile b { font-size: 1.2rem; }
+  .rca-form > label, .rca-form > .btn { flex: 1 1 100%; }
+  .rca-form > label input, .rca-form > label select { width: 100%; }
+  .rca-form > label.col { flex: 0 0 auto; }
+  .rca-inline > select, .rca-inline > input { flex: 1 1 0; min-width: 0; }
+  .rca-match select { max-width: 100%; flex: 1 1 120px; }
+  .rca-mside { flex: 1 1 100%; }
+  .rca-prow > span:first-child { flex: 1 1 100%; }
+  .rca-seg button { padding: 8px 10px; }
+}
+.rca-toast { position: fixed; left: 50%; bottom: 20px; transform: translate(-50%, 140%); z-index: 100; max-width: calc(100% - 32px); padding: 12px 18px; border-radius: 12px; background: var(--navy); color: #fff; font-weight: 600; font-size: .95rem; box-shadow: 0 10px 30px rgba(16,35,63,.3); transition: transform .25s ease; pointer-events: none; }
+.rca-toast.show { transform: translate(-50%, 0); }
+.rca-toast.bad { background: #7A2331; }
+.rca-pay.done span { color: #2E7D32; font-weight: 600; }
+@media (max-width: 640px) { .rca-pay .rca-link { text-align: left; } .rca-table tbody td.rca-off { grid-column: 3; justify-self: end; } }

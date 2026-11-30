@@ -30,10 +30,15 @@
 
   let me = null, d = null, eventId = null, filter = "all", openHist = new Set(), flash = null;
 
+  // Messages pop up at the bottom of the screen, so you see them wherever you are on the page.
+  let toastTimer = null;
   function say(msg, bad) {
-    flash = { msg, bad };
-    const el = $("#rca-flash");
-    if (el) { el.className = "status-msg " + (bad ? "err" : "ok"); el.textContent = msg; el.hidden = false; }
+    let el = document.getElementById("rca-toast");
+    if (!el) { el = document.createElement("div"); el.id = "rca-toast"; el.setAttribute("role", "status"); el.setAttribute("aria-live", "polite"); document.body.appendChild(el); }
+    el.className = "rca-toast show" + (bad ? " bad" : "");
+    el.textContent = msg;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => { el.className = "rca-toast" + (bad ? " bad" : ""); }, bad ? 6000 : 3500);
   }
   async function run(p, okMsg) {
     const { error } = await p;
@@ -131,10 +136,17 @@
     const nav = [["rca-money", "Money"], ["rca-going", "Who's going"], ["rca-out", "Paid out"], ["rca-details", "Trip details"], ["rca-teams", "Teams"], ["rca-matches", "Matches"], ["rca-rooms", "Rooms"], ["rca-lifts", "Lifts"]];
     root.innerHTML = `
       <p class="rca-sub">${esc(e.venue || "")}${e.event_date ? ` · ${fmtDate(e.event_date)}` : ""}${d.details.end_date ? ` to ${fmtDate(d.details.end_date)}` : ""} · ${t.rows.length} going · ${money(t.cost)} a head</p>
-      <nav class="rca-nav">${nav.map(([id, l]) => `<a href="#${id}">${l}</a>`).join("")}</nav>
-      <div id="rca-flash" class="status-msg ${flash && flash.bad ? "err" : "ok"}" ${flash ? "" : "hidden"}>${flash ? esc(flash.msg) : ""}</div>
+      <nav class="rca-nav" aria-label="Sections">
+        <label for="rca-jump">Go to</label>
+        <select id="rca-jump">${nav.map(([id, l]) => `<option value="${id}">${l}</option>`).join("")}</select>
+      </nav>
       ${moneyCard(t)}${goingCard(t)}${outCard(t)}${detailsCard()}${teamsCard()}${matchesCard()}${roomsCard()}${liftsCard()}`;
-    flash = null;
+    // Sit the section dropdown just under the site's own sticky header.
+    const head = document.querySelector(".site-header"), jumpBar = $(".rca-nav");
+    const h = head ? head.offsetHeight : 0;
+    if (jumpBar) jumpBar.style.top = (h + 8) + "px";
+    root.querySelectorAll(".rca-card").forEach(c => { c.style.scrollMarginTop = (h + 90) + "px"; });
+    spy();
   }
 
   function moneyCard(t) {
@@ -169,10 +181,10 @@
     const rows = t.rows.filter(r => filter === "all" || statusOf(r.paid, t.cost) === filter);
     const notGoing = d.players.filter(p => p.active !== false && !d.going.some(g => g.pid === p.id));
     const label = { full: "Paid in full", part: "Part paid", none: "Nothing paid", paid: "Paid" };
-    const chip = (k, l, n) => `<button type="button" class="year-tab ${filter === k ? "is-active" : ""}" data-act="filter" data-f="${k}">${l} (${n})</button>`;
+    const chip = (k, l, n) => `<button type="button" class="rca-pill ${filter === k ? "on" : ""}" data-act="filter" data-f="${k}" aria-pressed="${filter === k}">${l} <b>${n}</b></button>`;
     return `<div class="card rca-card" id="rca-going">
       <h3>Who's going and payments</h3>
-      <div class="year-tabs">${chip("all", "Everyone", t.rows.length)}${chip("full", "Paid in full", t.full)}${chip("part", "Part paid", t.part)}${chip("none", "Nothing paid", t.none)}</div>
+      <div class="rca-pills">${chip("all", "Everyone", t.rows.length)}${chip("full", "Paid in full", t.full)}${chip("part", "Part paid", t.part)}${chip("none", "Nothing paid", t.none)}</div>
       <div class="rca-table-wrap"><table class="rca-table">
         <thead><tr><th>Name</th><th>Paid</th><th>Owes</th><th>Record a payment</th><th></th></tr></thead>
         <tbody>${rows.map(r => {
@@ -181,8 +193,8 @@
             <td><b>${esc(r.name)}</b><br><span class="rca-badge ${s}">${label[s]}</span>${hist.length ? ` <button type="button" class="rca-link" data-act="hist" data-p="${r.pid}">${openHist.has(r.pid) ? "Hide" : hist.length + " payment" + (hist.length === 1 ? "" : "s")}</button>` : ""}</td>
             <td data-l="Paid">${money(r.paid)}</td>
             <td data-l="Owes">${t.cost ? money(Math.max(0, t.cost - r.paid)) : "–"}</td>
-            <td class="rca-pay"><input type="number" min="0" step="0.01" placeholder="£" data-amt="${r.pid}" aria-label="Amount for ${esc(r.name)}"><input type="date" value="${today()}" data-date="${r.pid}" aria-label="Date paid"><button type="button" class="btn btn-outline" data-act="pay" data-p="${r.pid}">Add</button>${t.cost && r.paid < t.cost ? `<button type="button" class="rca-link" data-act="pay-rest" data-p="${r.pid}" data-amount="${t.cost - r.paid}">Fill ${money(t.cost - r.paid)}</button>` : ""}</td>
-            <td><button type="button" class="rca-link danger" data-act="remove" data-p="${r.pid}" data-att="${r.attId}">Take off</button></td></tr>
+            ${s === "full" ? `<td class="rca-pay done"><span class="small">✓ Paid in full</span></td>` : `<td class="rca-pay"><input type="number" min="0" step="0.01" placeholder="£" data-amt="${r.pid}" aria-label="Amount for ${esc(r.name)}"><input type="date" value="${today()}" data-date="${r.pid}" aria-label="Date paid"><button type="button" class="btn btn-outline" data-act="pay" data-p="${r.pid}">Add</button>${t.cost && r.paid < t.cost ? `<button type="button" class="rca-link" data-act="pay-rest" data-p="${r.pid}" data-amount="${t.cost - r.paid}">Pay off the ${money(t.cost - r.paid)}</button>` : ""}</td>`}
+            <td class="rca-off"><button type="button" class="rca-link danger" data-act="remove" data-p="${r.pid}" data-att="${r.attId}">Take off</button></td></tr>
             ${openHist.has(r.pid) ? `<tr class="rca-hist"><td colspan="5">${hist.map(x => `<div class="rca-hrow"><span>${fmtDate(x.paid_on)}</span><b>${money(x.amount)}</b><span class="small">${esc(x.note || "")}</span><button type="button" class="rca-link danger" data-act="del-pay" data-id="${x.id}" data-what="${esc(money(x.amount) + " from " + r.name)}">Delete</button></div>`).join("")}</td></tr>` : ""}`;
         }).join("") || `<tr><td colspan="5" class="small">Nobody in this list.</td></tr>`}</tbody>
         <tfoot><tr><td>${t.rows.length} going</td><td>${money(sum(t.rows, r => r.paid))}</td><td>${money(t.owed)}</td><td colspan="2"></td></tr></tfoot>
@@ -370,8 +382,10 @@
       case "pay": case "pay-rest": {
         const amount = a === "pay-rest" ? Number(b.dataset.amount) : Number(val(`[data-amt="${p}"]`));
         if (!amount || amount <= 0) { say("Put in an amount first.", true); break; }
-        const name = (d.byId.get(p) || {}).name;
+        const name = (d.byId.get(p) || {}).name, owes = t.cost ? Math.max(0, t.cost - paidBy(p)) : null;
         if (a === "pay-rest" && !confirm(`Record ${money(amount)} from ${name}? That pays them in full.`)) break;
+        if (a === "pay" && owes != null && amount > owes && !confirm(`${name} only owes ${money(owes)}. Record ${money(amount)} anyway?`)) break;
+        b.disabled = true; b.textContent = "Saving…";
         await run(db.from("payment_entries").insert({ event_id: eventId, player_id: p, amount, paid_on: val(`[data-date="${p}"]`) || today(), recorded_by: me.id }), `${money(amount)} from ${name} recorded.`);
         break;
       }
@@ -447,6 +461,15 @@
 
   root.addEventListener("change", async ev => {
     const el = ev.target;
+    if (el.id === "rca-jump") {
+      const target = document.getElementById(el.value), bar = $(".rca-nav");
+      if (target) {
+        const head = document.querySelector(".site-header");
+        const top = target.getBoundingClientRect().top + window.scrollY - (head ? head.offsetHeight : 0) - (bar ? bar.offsetHeight + 8 : 0) - 12;
+        window.scrollTo({ top: Math.max(0, top), behavior: "smooth" });
+      }
+      return;
+    }
     if (el.dataset.pick) {
       const m = d.matches.find(x => x.id === el.dataset.pick), key = el.dataset.side === "1" ? "side1" : "side2";
       const arr = (m[key] || []).slice(); arr[Number(el.dataset.i)] = el.value || null;
@@ -466,6 +489,19 @@
       await run(db.from("trip_lifts").update({ [el.dataset.field]: v }).eq("id", el.dataset.lift));
     }
   });
+
+  // As you scroll, the dropdown shows the section you're in.
+  function spy() {
+    const jump = document.getElementById("rca-jump");
+    if (!jump) return;
+    const bar = document.querySelector(".rca-nav");
+    const head = document.querySelector(".site-header");
+    const line = (head ? head.offsetHeight : 0) + (bar ? bar.offsetHeight + 8 : 0) + 40;
+    let current = jump.options[0].value;
+    for (const o of jump.options) { const sec = document.getElementById(o.value); if (sec && sec.getBoundingClientRect().top < line) current = o.value; }
+    if (jump.value !== current) jump.value = current;
+  }
+  window.addEventListener("scroll", spy, { passive: true });
 
   start().catch(e => { root.innerHTML = `<div class="card status-msg err">Couldn't load the Ryder Cup: ${esc(e.message || e)}</div>`; });
 })();
