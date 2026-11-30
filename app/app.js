@@ -345,6 +345,10 @@
       ? await client.from("events").select("id, name, venue, event_date, cost").eq("is_trip", true).gte("event_date", londonToday()).in("id", tripIds).order("event_date")
       : { data: [] };
     const myTrips = tripsData || [];
+    const { data: tripTodos } = myPlayers.length
+      ? await client.from("trip_task_assignees").select("player_id, trip_tasks!inner(id, status, event_id)").in("player_id", myPlayers).neq("trip_tasks.status", "done")
+      : { data: [] };
+    const todoCount = id => new Set((tripTodos || []).filter(x => x.trip_tasks && x.trip_tasks.event_id === id).map(x => x.trip_tasks.id)).size;
     const { data: tripPaid } = myTrips.length && myPlayers.length
       ? await client.from("payment_entries").select("event_id, amount").in("event_id", myTrips.map(t => t.id)).in("player_id", myPlayers)
       : { data: [] };
@@ -392,6 +396,7 @@
       ${myTrips.map(t => { const cost = Number(t.cost) || 0, paid = (tripPaid || []).filter(x => x.event_id === t.id).reduce((a, x) => a + (Number(x.amount) || 0), 0);
         return `<a class="card trip-card" href="#/ryder/${t.id}"><div class="row"><b>🏆 ${esc(t.name)}</b><span class="spacer"></span><span class="mv-link">Open ›</span></div>
           <div class="small muted">${esc(t.venue || "")} · ${fmtDate(t.event_date, { weekday: "short", day: "numeric", month: "short" })}</div>
+          ${todoCount(t.id) ? `<div class="trip-todo-pill">📋 You have ${todoCount(t.id)} to-do${todoCount(t.id) === 1 ? "" : "s"}</div>` : ""}
           ${cost ? `<div class="rc-paybar" style="margin-top:8px"><i style="width:${Math.min(100, Math.round(paid / cost * 100))}%"></i></div>
           <div class="small" style="margin-top:4px">${paid >= cost ? "✓ Paid in full" : `You've paid <b>£${paid.toLocaleString("en-GB")}</b> of £${cost.toLocaleString("en-GB")} · £${(cost - paid).toLocaleString("en-GB")} to go`}</div>` : ""}</a>`; }).join("")}
       <div class="card" id="season-card"><div class="loading" style="padding:12px">Loading the Order of Merit…</div></div>
@@ -3633,13 +3638,18 @@
     // The trip itself: details, rooms and lifts, and your own payments
     // (the database only ever hands a member their own).
     d.mine = mineIds;
-    const [det, ent, rooms, lifts] = await Promise.all([
+    const [det, ent, rooms, lifts, myTasks] = await Promise.all([
       client.from("trip_details").select("*").eq("event_id", eventId).maybeSingle(),
       mineIds.size ? client.from("payment_entries").select("amount, paid_on, player_id").eq("event_id", eventId).in("player_id", [...mineIds]).order("paid_on") : Promise.resolve({ data: [] }),
       client.from("trip_rooms").select("*").eq("event_id", eventId).order("position"),
       client.from("trip_lifts").select("*").eq("event_id", eventId).order("position"),
+      // To-dos given to you (the committee can read them all, so filter to yours).
+      mineIds.size ? client.from("trip_task_assignees").select("player_id, trip_tasks!inner(id, title, notes, due_on, status, event_id)").in("player_id", [...mineIds]).eq("trip_tasks.event_id", eventId) : Promise.resolve({ data: [] }),
     ]);
-    d.trip = { details: det.data || null, entries: ent.data || [], rooms: rooms.data || [], lifts: lifts.data || [] };
+    const tasks = new Map();
+    (myTasks.data || []).forEach(r => r.trip_tasks && tasks.set(r.trip_tasks.id, r.trip_tasks));
+    d.trip = { details: det.data || null, entries: ent.data || [], rooms: rooms.data || [], lifts: lifts.data || [],
+      tasks: [...tasks.values()].sort((a, b) => (a.status === "done") - (b.status === "done") || String(a.due_on || "9999").localeCompare(String(b.due_on || "9999"))) };
     const ids = d.matches.map(m => m.id);
     if (ids.length) {
       const { data: sc } = await client.from("rc_scores").select("*").in("match_id", ids);
@@ -3807,7 +3817,8 @@
   function rcTripCard(d) {
     const going = [...d.mine].some(id => d.onTrip.has(id));
     const t = d.trip || {}, x = t.details || {};
-    if (!going && !d.canManage) return "";
+    const todos = (d.trip || {}).tasks || [];
+    if (!going && !d.canManage && !todos.length) return "";
     const cost = Number(d.event.cost) || 0;
     const paid = (t.entries || []).reduce((a, e) => a + (Number(e.amount) || 0), 0);
     const left = Math.max(0, cost - paid);
@@ -3827,6 +3838,13 @@
         ${left && x.balance_due ? `<p class="small" style="margin:8px 0 0">Balance due by <b>${fmtDate(x.balance_due, { weekday: "short", day: "numeric", month: "long" })}</b>.</p>` : ""}
         ${(t.entries || []).length ? `<details class="rc-payhist"><summary class="small">Your payments</summary>${t.entries.map(e => `<div class="row small"><span>${fmtDate(e.paid_on, { day: "numeric", month: "short", year: "numeric" })}</span><span class="spacer"></span><b>${gbp(e.amount)}</b></div>`).join("")}</details>` : ""}
         <p class="small muted" style="margin:6px 0 0">Only you and the committee can see this.</p>` : ""}
+      ${todos.length ? `<div class="rc-todos"><div class="section-label" style="margin:14px 0 6px">Your to-dos</div>
+        ${todos.map(x => { const late = x.status !== "done" && x.due_on && x.due_on < londonToday();
+          return `<div class="rc-todo ${x.status === "done" ? "done" : ""}">
+            <button class="rc-tick" data-action="rc-todo" data-id="${x.id}" data-status="${x.status === "done" ? "todo" : "done"}" aria-label="${x.status === "done" ? "Mark not done" : "Mark done"}">${x.status === "done" ? "✓" : ""}</button>
+            <div class="rc-todo-text"><b>${esc(x.title)}</b>${x.due_on ? `<span class="small ${late ? "err-text" : "muted"}"> · ${late ? "Overdue, was due" : "Due"} ${fmtDate(x.due_on, { weekday: "short", day: "numeric", month: "short" })}</span>` : ""}
+              ${x.status === "doing" ? `<span class="small muted"> · In progress</span>` : ""}
+              ${x.notes ? `<div class="small muted">${lines(x.notes)}</div>` : ""}</div></div>`; }).join("")}</div>` : ""}
       ${room ? `<p class="small" style="margin:10px 0 0">🛏️ <b>${esc(room.name)}</b>: ${room.player_ids.map(nm).map(esc).join(", ")}${room.notes ? ` · ${esc(room.notes)}` : ""}</p>` : ""}
       ${lift ? `<p class="small" style="margin:6px 0 0">🚗 ${d.mine.has(lift.driver_id) ? "You're driving" : `Lift with <b>${esc(nm(lift.driver_id))}</b>`}${(lift.passenger_ids || []).length ? ` · ${lift.passenger_ids.map(nm).map(esc).join(", ")}` : ""}${lift.leaving ? ` · leaving ${esc(lift.leaving)}` : ""}</p>` : ""}
       ${x.accommodation ? `<p class="small" style="margin:10px 0 0"><b>Staying:</b> ${lines(x.accommodation)}</p>` : ""}
@@ -7371,6 +7389,13 @@
       case "rec-year": records.year = el.dataset.year; drawRecords(); break;
       case "oom-year": app.oomYear = el.dataset.year; renderSeason(); break;
       case "oom-open": app.oomYear = el.dataset.year; if (location.hash === "#/season") renderSeason(); else location.hash = "#/season"; break;
+      case "rc-todo": {
+        const { error } = await client.rpc("set_my_trip_task_status", { p_task: el.dataset.id, p_status: el.dataset.status });
+        if (error) { toast("Couldn't update that: " + error.message, true); break; }
+        toast(el.dataset.status === "done" ? "Done ✓" : "Back on your list");
+        rc.data = await loadRyder(rc.data.id); drawRyder();
+        break;
+      }
       case "rc-tab": rc.tab = el.dataset.tab; if (rc.tab === "setup") await rcEnsureTees(); drawRyder(); window.scrollTo(0, 0); break;
       case "rc-create": await rcDo(client.from("rc_cups").insert({ event_id: rc.data.id }), "Ryder Cup set up — now name the teams"); rc.tab = "setup"; await rcEnsureTees(); drawRyder(); break;
       case "rc-save-cup": await rcDo(client.from("rc_cups").update({ team1_name: $("#rc-n1").value.trim() || "Team 1", team2_name: $("#rc-n2").value.trim() || "Team 2",

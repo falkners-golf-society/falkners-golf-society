@@ -82,3 +82,8 @@ create table if not exists public.trip_lifts (
 alter table public.trip_lifts enable row level security;
 create policy "Members read lifts" on public.trip_lifts for select to authenticated using (is_approved_member());
 create policy "Trip admin manages lifts" on public.trip_lifts for all to authenticated using (is_trip_admin()) with check (is_trip_admin());
+
+-- ---------- Trip to-dos (applied as migration trip_todos) ----------
+-- trip_tasks, trip_task_assignees, my_trip_task(), set_my_trip_task_status(),
+-- and a trigger that calls push-notify { type: "todo" } when someone is
+-- given a to-do (app notification + email). See the migration for the SQL.

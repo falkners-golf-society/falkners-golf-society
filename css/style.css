@@ -1440,3 +1440,19 @@ input[type="date"]::-webkit-date-and-time-value, input[type="time"]::-webkit-dat
 .rca-backlink { display: inline-block; margin: 0 0 14px; font-weight: 700; color: var(--navy); text-decoration: none; }
 @media (max-width: 420px) { .rca .rca-nav label { display: none; } }
 .rca-badge.claim { background: rgba(27,58,108,.10); color: var(--navy); border: 1px dashed var(--navy); }
+/* Ryder Cup to-dos */
+.rca-todos { display: flex; flex-direction: column; gap: 10px; margin: 10px 0 6px; }
+.rca-todo { border: 1px solid var(--line); border-left: 4px solid var(--gold); border-radius: 12px; padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; }
+.rca-todo.st-doing { border-left-color: var(--navy); }
+.rca-todo.st-done { border-left-color: #2E7D32; opacity: .75; }
+.rca-todo.st-done .rca-todo-title { text-decoration: line-through; }
+.rca-todo-top { display: flex; align-items: center; gap: 8px; }
+.rca .rca-todo-title { flex: 1 1 auto; min-width: 0; font-weight: 700; border-color: transparent; background: transparent; padding-left: 4px; }
+.rca .rca-todo-title:focus { border-color: var(--line); background: #fff; }
+.rca-todo-meta { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.rca-todo-meta label { display: flex; align-items: center; gap: 6px; }
+.rca .rca-todo textarea { width: 100%; }
+.rca-tick { flex: 0 0 30px; width: 30px; height: 30px; border-radius: 50%; border: 2px solid var(--navy); background: #fff; color: #fff; font-weight: 800; cursor: pointer; }
+.rca-tick.on { background: #2E7D32; border-color: #2E7D32; }
+.rca .rca-form.wide label select { width: 100%; display: block; }
+.rca-backlink { display: block; width: fit-content; }

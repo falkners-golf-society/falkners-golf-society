@@ -103,7 +103,7 @@
   async function load() { build(await fetchRaw(eventId)); }
 
   async function fetchRaw(id) {
-    const [ev, det, mon, att, pls, ent, exp, cup, team, sess, mat, tees, rooms, lifts, claims] = await Promise.all([
+    const [ev, det, mon, att, pls, ent, exp, cup, team, sess, mat, tees, rooms, lifts, claims, tasks, assign, comm] = await Promise.all([
       db.from("events").select("*").eq("id", id).single(),
       db.from("trip_details").select("*").eq("event_id", id).maybeSingle(),
       db.from("trip_money").select("*").eq("event_id", id).maybeSingle(),
@@ -120,9 +120,13 @@
       db.from("trip_lifts").select("*").eq("event_id", id).order("position").order("created_at"),
       // Who's told the website "I've paid" (committee-only view).
       db.from("attendance_payments").select("id, payment_status").eq("event_id", id),
+      db.from("trip_tasks").select("*").eq("event_id", id).order("created_at"),
+      db.from("trip_task_assignees").select("task_id, player_id"),
+      db.from("memberships").select("profile_id").eq("status", "approved").eq("role", "committee"),
     ]);
     if (ev.error) throw ev.error;
-    const raw = { ev: ev.data, det: det.data, mon: mon.data, att: att.data, pls: pls.data, ent: ent.data, exp: exp.data, cup: cup.data, team: team.data, sess: sess.data, mat: mat.data, tees: tees.data, rooms: rooms.data, lifts: lifts.data, claims: claims.error ? [] : claims.data };
+    const raw = { ev: ev.data, det: det.data, mon: mon.data, att: att.data, pls: pls.data, ent: ent.data, exp: exp.data, cup: cup.data, team: team.data, sess: sess.data, mat: mat.data, tees: tees.data, rooms: rooms.data, lifts: lifts.data, claims: claims.error ? [] : claims.data,
+      tasks: tasks.error ? [] : tasks.data, assign: assign.error ? [] : assign.data, comm: comm.error ? [] : comm.data };
     if (me) cacheSet({ user: me.id, eventId: id, raw });
     return raw;
   }
@@ -147,6 +151,8 @@
       captains: new Set((team.data || []).filter(t => t.captain).map(t => t.player_id)),
       sessions: sess.data || [], matches: mat.data || [], tees: tees.data || [],
       rooms: rooms.data || [], lifts: lifts.data || [],
+      tasks: raw.tasks || [], assign: raw.assign || [],
+      committee: new Set((raw.comm || []).map(m => m.profile_id)),
     };
   }
 
@@ -172,7 +178,7 @@
     const e = d.event, t = totals();
     document.title = `${e.name} admin — The Falkners Arms Golf Society`;
     $("#rca-title").textContent = e.name;
-    const nav = [["rca-money", "Money"], ["rca-going", "Who's going"], ["rca-out", "Paid out"], ["rca-details", "Trip details"], ["rca-teams", "Teams"], ["rca-matches", "Matches"], ["rca-rooms", "Rooms"], ["rca-lifts", "Lifts"]];
+    const nav = [["rca-money", "Money"], ["rca-todo", "To-do"], ["rca-going", "Who's going"], ["rca-out", "Paid out"], ["rca-details", "Trip details"], ["rca-teams", "Teams"], ["rca-matches", "Matches"], ["rca-rooms", "Rooms"], ["rca-lifts", "Lifts"]];
     root.innerHTML = `
       ${fromCache ? `<p class="rca-updating"><span class="rca-spin"></span> Updating…</p>` : ""}
       <p class="rca-sub">${esc(e.venue || "")}${e.event_date ? ` · ${fmtDate(e.event_date)}` : ""}${d.details.end_date ? ` to ${fmtDate(d.details.end_date)}` : ""} · ${t.rows.length} going · ${money(t.cost)} a head</p>
@@ -181,7 +187,7 @@
         <label for="rca-jump">Go to</label>
         <select id="rca-jump">${nav.map(([id, l]) => `<option value="${id}">${l}</option>`).join("")}</select>
       </nav>
-      ${moneyCard(t)}${goingCard(t)}${outCard(t)}${detailsCard()}${teamsCard()}${matchesCard()}${roomsCard()}${liftsCard()}`;
+      ${moneyCard(t)}${todoCard()}${goingCard(t)}${outCard(t)}${detailsCard()}${teamsCard()}${matchesCard()}${roomsCard()}${liftsCard()}`;
     // Sit the section dropdown just under the site's own sticky header.
     const head = document.querySelector(".site-header"), jumpBar = $(".rca-nav");
     const h = head ? head.offsetHeight : 0;
@@ -216,6 +222,59 @@
     if (none.length) lines.push(`*Nothing paid yet (${none.length})*`, none.map(r => r.name).join(", "), "");
     if (d.details.balance_due) lines.push(`Balance due by ${fmtDate(d.details.balance_due)}.`);
     return lines.join("\n").trim();
+  }
+
+  // ---------- to-do list ----------
+  let todoFilter = "open";
+  const STATUS = { todo: "To do", doing: "In progress", done: "Done" };
+  function todoCard() {
+    const myPid = (d.players.find(p => p.profile_id === me.id) || {}).id;
+    const whoOn = tid => d.assign.filter(a => a.task_id === tid).map(a => a.player_id);
+    const all = d.tasks.slice().sort((a, b) => (a.status === "done") - (b.status === "done") || String(a.due_on || "9999").localeCompare(String(b.due_on || "9999")) || String(a.created_at).localeCompare(String(b.created_at)));
+    const list = all.filter(x => todoFilter === "all" ? true : todoFilter === "done" ? x.status === "done" : todoFilter === "mine" ? x.status !== "done" && whoOn(x.id).includes(myPid) : x.status !== "done");
+    const open = all.filter(x => x.status !== "done").length, mine = all.filter(x => x.status !== "done" && whoOn(x.id).includes(myPid)).length;
+    const pill = (k, l, n) => `<button type="button" class="rca-pill ${todoFilter === k ? "on" : ""}" data-act="todo-filter" data-f="${k}" aria-pressed="${todoFilter === k}">${l}${n == null ? "" : ` <b>${n}</b>`}</button>`;
+    // Who can be given a to-do: committee first, then people on the trip, then every other member.
+    const comm = d.players.filter(p => p.profile_id && d.committee.has(p.profile_id));
+    const trip = d.going.map(g => d.byId.get(g.pid)).filter(p => p && !comm.includes(p));
+    const rest = d.players.filter(p => p.active !== false && !comm.includes(p) && !trip.includes(p));
+    const opt = (p, taken) => taken.includes(p.id) ? "" : `<option value="${p.id}">${esc(p.name)}${p.profile_id ? "" : " (no login, won't be notified)"}</option>`;
+    const picker = (attr, taken) => `<select ${attr}><option value="">Give it to…</option>
+      ${comm.length ? `<optgroup label="Committee">${comm.map(p => opt(p, taken)).join("")}</optgroup>` : ""}
+      <optgroup label="Going on the trip">${trip.map(p => opt(p, taken)).join("")}</optgroup>
+      <optgroup label="Other members">${rest.map(p => opt(p, taken)).join("")}</optgroup></select>`;
+    const t0 = today();
+    return `<div class="card rca-card" id="rca-todo">
+      <h3>To-do</h3>
+      <p class="small">Anything that needs doing for the trip. Give a to-do to someone and they get an app notification and an email. Members see their own to-dos in the app.</p>
+      <div class="rca-pills">${pill("open", "Open", open)}${pill("mine", "Mine", mine)}${pill("done", "Done", all.length - open)}${pill("all", "All", all.length)}</div>
+      <div class="rca-todos">${list.map(x => {
+        const who = whoOn(x.id), late = x.status !== "done" && x.due_on && x.due_on < t0;
+        return `<div class="rca-todo st-${x.status}">
+          <div class="rca-todo-top">
+            <button type="button" class="rca-tick ${x.status === "done" ? "on" : ""}" data-act="todo-tick" data-id="${x.id}" aria-label="${x.status === "done" ? "Mark not done" : "Mark done"}">${x.status === "done" ? "✓" : ""}</button>
+            <input class="rca-todo-title" data-todo="${x.id}" data-field="title" value="${esc(x.title)}" aria-label="To-do">
+            <select data-todo="${x.id}" data-field="status" aria-label="Status">${Object.entries(STATUS).map(([k, l]) => `<option value="${k}" ${x.status === k ? "selected" : ""}>${l}</option>`).join("")}</select>
+          </div>
+          <div class="rca-todo-meta">
+            <label class="small">Due <input type="date" data-todo="${x.id}" data-field="due_on" value="${esc(x.due_on || "")}"></label>
+            ${late ? `<span class="rca-badge none">Overdue</span>` : ""}
+          </div>
+          <textarea data-todo="${x.id}" data-field="notes" rows="2" placeholder="Notes">${esc(x.notes || "")}</textarea>
+          <div class="rca-chips">${who.map(pid => `<span class="rca-chip">${esc((d.byId.get(pid) || {}).name || "Unknown")}<button type="button" data-act="todo-unassign" data-id="${x.id}" data-p="${pid}" aria-label="Take them off this">×</button></span>`).join("") || `<span class="small">Nobody yet</span>`}</div>
+          <div class="rca-inline">${picker(`data-todo-assign="${x.id}" aria-label="Give this to someone"`, who)}
+            <button type="button" class="rca-link danger" data-act="todo-del" data-id="${x.id}" data-what="${esc(x.title)}">Delete</button></div>
+        </div>`;
+      }).join("") || `<p class="small">${todoFilter === "done" ? "Nothing done yet." : todoFilter === "mine" ? "Nothing on your list." : "Nothing to do. Add the first one below."}</p>`}</div>
+      <h4>Add a to-do</h4>
+      <div class="rca-form wide">
+        <label class="full">What needs doing<input id="nt-title" placeholder="e.g. Order the polo shirts"></label>
+        <label>Due by<input id="nt-due" type="date"></label>
+        <label>Give it to${picker('id="nt-who"', [])}</label>
+        <label class="full">Notes<textarea id="nt-notes" rows="2" placeholder="Optional"></textarea></label>
+      </div>
+      <button type="button" class="btn" data-act="todo-add">Add to-do</button>
+    </div>`;
   }
 
   function goingCard(t) {
@@ -413,6 +472,27 @@
     const t = totals();
     switch (a) {
       case "filter": filter = b.dataset.f; render(); location.hash = "rca-going"; break;
+      case "todo-filter": todoFilter = b.dataset.f; render(); break;
+      case "todo-add": {
+        const title = val("#nt-title");
+        if (!title) { say("Say what needs doing.", true); break; }
+        const who = val("#nt-who");
+        b.disabled = true; b.textContent = "Adding…";
+        const { data: row, error } = await db.from("trip_tasks").insert({ event_id: eventId, title, notes: val("#nt-notes") || null, due_on: val("#nt-due") || null, created_by: me.id }).select("id").single();
+        if (error) { say("Couldn't save: " + error.message, true); render(); break; }
+        if (who) await db.from("trip_task_assignees").insert({ task_id: row.id, player_id: who, assigned_by: me.id });
+        const pl = d.byId.get(who);
+        say(who ? `To-do added and given to ${pl ? pl.name : "them"}.${pl && pl.profile_id ? " They've been notified." : " They've no login, so they weren't notified."}` : "To-do added.");
+        todoFilter = "open"; await load(); render();
+        break;
+      }
+      case "todo-tick": {
+        const x = d.tasks.find(q => q.id === id);
+        await run(db.rpc("set_my_trip_task_status", { p_task: id, p_status: x && x.status === "done" ? "todo" : "done" }), x && x.status === "done" ? "Back on the list." : "Done ✓");
+        break;
+      }
+      case "todo-unassign": await run(db.from("trip_task_assignees").delete().eq("task_id", id).eq("player_id", p), "Taken off that to-do."); break;
+      case "todo-del": if (confirm(`Delete the to-do "${b.dataset.what}"? This can't be undone.`)) await run(db.from("trip_tasks").delete().eq("id", id), "To-do deleted."); break;
       case "hist": openHist.has(p) ? openHist.delete(p) : openHist.add(p); render(); break;
       case "copy-update": {
         const text = whatsappUpdate(t), pre = $("#rca-update");
@@ -516,6 +596,20 @@
         const top = target.getBoundingClientRect().top + window.scrollY - (head ? head.offsetHeight : 0) - (bar ? bar.offsetHeight + 8 : 0) - 12;
         window.scrollTo({ top: Math.max(0, top), behavior: "smooth" });
       }
+      return;
+    }
+    if (el.dataset.todoAssign && el.value) {
+      const pl = d.byId.get(el.value);
+      await run(db.from("trip_task_assignees").insert({ task_id: el.dataset.todoAssign, player_id: el.value, assigned_by: me.id }),
+        `Given to ${pl ? pl.name : "them"}.${pl && pl.profile_id ? " They've been notified." : " They've no login, so they weren't notified."}`);
+      return;
+    }
+    if (el.dataset.todo && el.dataset.field) {
+      const f = el.dataset.field;
+      if (f === "status") { await run(db.rpc("set_my_trip_task_status", { p_task: el.dataset.todo, p_status: el.value }), "Updated."); return; }
+      const v = el.value.trim();
+      if (f === "title" && !v) { say("A to-do needs a name.", true); render(); return; }
+      await run(db.from("trip_tasks").update({ [f]: v || null }).eq("id", el.dataset.todo), "Saved.");
       return;
     }
     if (el.dataset.pick) {

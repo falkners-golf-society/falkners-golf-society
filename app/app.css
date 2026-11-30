@@ -1509,3 +1509,11 @@ button.back-link { font-family: inherit; cursor: pointer; }
 .rc-payhist { margin-top: 8px; }
 .rc-payhist summary { cursor: pointer; font-weight: 600; color: var(--navy); }
 .rc-payhist .row { padding: 4px 0; border-bottom: 1px solid rgba(27,58,108,.08); }
+.rc-todos { margin-top: 4px; }
+.rc-todo { display: flex; gap: 10px; align-items: flex-start; padding: 8px 0; border-bottom: 1px solid rgba(27,58,108,.08); }
+.rc-todo.done .rc-todo-text b { text-decoration: line-through; opacity: .6; }
+.rc-tick { flex: 0 0 30px; width: 30px; height: 30px; border-radius: 50%; border: 2px solid var(--navy); background: #fff; color: #fff; font-weight: 800; cursor: pointer; }
+.rc-todo.done .rc-tick { background: #2E7D32; border-color: #2E7D32; }
+.rc-todo-text { flex: 1; min-width: 0; }
+.err-text { color: #7A2331; font-weight: 600; }
+.trip-todo-pill { display: inline-block; margin-top: 8px; padding: 4px 10px; border-radius: 99px; background: rgba(184,146,60,.16); color: #7a5a14; font-size: .85rem; font-weight: 700; }

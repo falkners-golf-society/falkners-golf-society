@@ -1,6 +1,8 @@
 // ------------------------------------------------------------------
 // Phone notifications for the scoring app.
 //
+// Also sends trip to-do notifications (app + email), see sql/ryder-cup-admin.sql.
+//
 // Called by the database (sql/push-notifications.sql) with just
 // { type, event_id, player_id?, hole? }, and every hour with
 // { type: "reminders" } (sql/reminders.sql). Nothing in the call is trusted:
@@ -284,6 +286,55 @@ async function clubhouse(type: string, id: string, by: string) {
   return { ignored: type };
 }
 
+// ---------- trip to-dos ----------
+// Someone's been given a to-do on the Ryder Cup (or another trip). They get
+// an app notification (if they've turned them on) and an email. The call
+// only says which task and which player; everything else is read here.
+
+const escHtml = (v: unknown) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c] as string));
+
+async function email(to: string, subject: string, html: string) {
+  const key = Deno.env.get("RESEND_API_KEY");
+  if (!key || !to) return { email: "skipped" };
+  const from = Deno.env.get("ALERTS_FROM") ?? "Falkners Arms Golf Society <alerts@thefalknersarmsgolfsociety.co.uk>";
+  const res = await fetch("https://api.resend.com/emails", {
+    method: "POST",
+    headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ from, to: [to], subject, html: `<div style="font-family:Arial,sans-serif;font-size:15px;line-height:1.5;color:#171F30;max-width:560px">${html}<p style="color:#57617A;font-size:13px;margin-top:24px">The Falkners Arms Golf Society</p></div>` }),
+  });
+  if (!res.ok) console.error("Resend rejected the to-do email:", res.status, await res.text());
+  return { email: res.status };
+}
+
+async function todo(taskId: string, playerId: string) {
+  if (!UUID.test(taskId) || !UUID.test(playerId)) return { ignored: "bad todo" };
+  const { data: a } = await admin.from("trip_task_assignees").select("assigned_by").eq("task_id", taskId).eq("player_id", playerId).maybeSingle();
+  if (!a) return { ignored: "not assigned" };
+  const { data: t } = await admin.from("trip_tasks").select("title, notes, due_on, status, event_id").eq("id", taskId).maybeSingle();
+  if (!t || t.status === "done") return { ignored: "no open task" };
+  const { data: pl } = await admin.from("players").select("name, profile_id").eq("id", playerId).maybeSingle();
+  if (!pl?.profile_id) return { ignored: "no login" };
+  if (!(await firstTime(`todo:${taskId}:${playerId}`))) return { ignored: "already sent" };
+  const { data: ev } = await admin.from("events").select("name").eq("id", t.event_id).maybeSingle();
+  const { data: com } = await admin.from("memberships").select("role, trips_admin").eq("profile_id", pl.profile_id).eq("status", "approved").maybeSingle();
+  const isCommittee = com?.role === "committee" || !!com?.trips_admin;
+  const url = isCommittee ? `${SITE}/ryder-cup-admin.html?event=${t.event_id}#rca-todo` : `${SITE}/app/#/ryder/${t.event_id}`;
+  const who = await nameOf(a.assigned_by);
+  const trip = ev?.name ?? "the Ryder Cup";
+  const due = t.due_on ? ` Due ${niceDate(t.due_on)}.` : "";
+  const pushed = await send([pl.profile_id], {
+    title: `You have a to-do in ${trip}`, body: `${t.title}.${due}`, url, tag: `todo-${taskId}`,
+  }, "committee");
+  const { data: u } = await admin.auth.admin.getUserById(pl.profile_id);
+  const mailed = await email(u?.user?.email ?? "", `You have a to-do in ${trip}: ${t.title}`,
+    `<p>Hi ${escHtml(first(pl.name))},</p>
+     <p>${escHtml(who)} has given you a to-do for <b>${escHtml(trip)}</b>:</p>
+     <p style="font-size:17px;margin:16px 0"><b>${escHtml(t.title)}</b>${t.due_on ? `<br><span style="color:#57617A">Due ${escHtml(niceDate(t.due_on))}</span>` : ""}</p>
+     ${t.notes ? `<p style="white-space:pre-wrap">${escHtml(t.notes)}</p>` : ""}
+     <p><a href="${url}" style="display:inline-block;background:#1B3A6C;color:#fff;padding:10px 18px;border-radius:8px;text-decoration:none;font-weight:bold">Open your to-dos</a></p>`);
+  return { pushed, mailed };
+}
+
 // Write down that this one's gone. False if it already had.
 async function firstTime(key: string): Promise<boolean> {
   const { error } = await admin.from("push_sent").insert({ key });
@@ -308,6 +359,7 @@ Deno.serve(async (req) => {
     const { type, event_id, player_id, hole, id, by } = await req.json().catch(() => ({}));
     if (type === "init") return json({ ready: true });
     if (type === "reminders") return json(await reminders());
+    if (type === "todo") return json(await todo(String(id), by ? String(by) : ""));
     if (["message", "club_post", "birthday", "club_comment", "club_like", "report"].includes(type)) return json(await clubhouse(type, String(id), by ? String(by) : ""));
     if (!UUID.test(String(event_id))) return json({ ignored: "bad event" });
 
