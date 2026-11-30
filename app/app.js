@@ -3828,7 +3828,7 @@
     const lift = (t.lifts || []).find(l => d.mine.has(l.driver_id) || (l.passenger_ids || []).some(id => d.mine.has(id)));
     const lines = s => esc(s).replace(/\n/g, "<br>");
     return `<div class="card rc-trip">
-      <div class="row"><h2 style="margin:0">Your trip</h2><span class="spacer"></span>${d.canManage ? `<a class="mv-link" href="../ryder-cup-admin.html">Committee admin ›</a>` : ""}</div>
+      <div class="row"><h2 style="margin:0">Your trip</h2><span class="spacer"></span>${d.canManage ? `<a class="mv-link" href="../ryder-cup-admin.html?t=${Date.now()}">Committee admin ›</a>` : ""}</div>
       ${x.end_date ? `<p class="small muted" style="margin:4px 0 0">${fmtDate(d.event.event_date, { weekday: "short", day: "numeric", month: "short" })} to ${fmtDate(x.end_date, { weekday: "short", day: "numeric", month: "short" })}</p>` : ""}
       ${going && cost ? `<div class="rc-pay ${left ? "" : "done"}">
           <div><small>You've paid</small><b>${gbp(paid)}</b></div>

@@ -15,7 +15,19 @@
 
 (function () {
   "use strict";
-  if (typeof window.supabase === "undefined" || typeof SUPABASE_URL === "undefined") return;
+  if (typeof SUPABASE_URL === "undefined") return;
+  // The database toolkit (supabase-js) loads in the background; the page
+  // shows the last-loaded figures straight away without waiting for it.
+  const sbReady = new Promise(res => {
+    if (window.supabase) return res();
+    window.addEventListener("sb-ready", res, { once: true });
+    const t = setInterval(() => { if (window.supabase) { clearInterval(t); res(); } }, 50);
+  });
+  let _db = null;
+  const db = new Proxy({}, { get: (_, k) => {
+    _db = _db || window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+    const v = _db[k]; return typeof v === "function" ? v.bind(_db) : v;
+  } });
   // On the Ryder Cup admin page this runs the page. On the main admin page
   // (no #rca-root) it just loads the Ryder Cup data in the background, so the
   // Ryder Cup page opens instantly when you tap the button.
@@ -46,7 +58,6 @@
       if (a) a.href = "ryder-cup-admin.html?t=" + Date.now();
     }, true);
   }
-  const db = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 
   const FORMATS = { fourball: "Fourballs", foursome: "Foursomes", single: "Singles" };
   const perSide = f => (f === "single" ? 1 : 2);
@@ -88,72 +99,74 @@
   let fromCache = false;
 
   async function start() {
+    const want = new URLSearchParams(location.search).get("event");
+    const cached = cacheGet();
+    // 1. Straight away: what this page showed last time, if anything.
+    if (cached && cached.raw && (!want || want === cached.eventId)) {
+      me = { id: cached.user }; eventId = cached.eventId;
+      build(cached.raw); fromCache = true; render(); pickers(cached.raw.trips);
+    }
+    // 2. If there's nothing to show yet, don't wait for the toolkit: use the
+    //    sign-in already saved on this phone to ask the database directly.
+    if (!d) {
+      const quick = await quickBundle(want || null);
+      if (quick && quick.ev) { me = { id: quick.__user }; eventId = quick.eventId; build(quick); render(); pickers(quick.trips); cacheSet({ user: me.id, eventId, raw: quick }); }
+    }
+    // 3. Then check who's signed in properly and fetch the latest.
+    await sbReady;
     const { data: { session } } = await db.auth.getSession();
     if (!session) {
       cacheClear();
       root.innerHTML = `<div class="card"><p>Sign in on the committee admin page first, then come back here.</p><a class="btn" href="admin.html">Go to committee admin</a></div>`;
       return;
     }
+    if (cached && cached.user !== session.user.id) { cacheClear(); fromCache = false; root.innerHTML = `<div class="rca-loading"><span class="rca-spin"></span> Loading the trip…</div>`; }
     me = session.user;
-    const want = new URLSearchParams(location.search).get("event");
-    const cached = cacheGet();
-    if (cached && cached.user === me.id && (!want || want === cached.eventId)) {
-      eventId = cached.eventId; build(cached.raw); fromCache = true; render();
-    } else {
-      root.innerHTML = `<div class="rca-loading"><span class="rca-spin"></span> Loading the trip…</div>`;
-    }
-    // Who you are, which trips there are and the trip itself, all at once.
-    const guess = want || (cached && cached.user === me.id ? cached.eventId : null);
-    const [okRes, tripsRes, early] = await Promise.all([
-      db.rpc("is_trip_admin"),
-      db.from("events").select("id, name, event_date").eq("is_trip", true).order("event_date", { ascending: false }),
-      guess ? fetchRaw(guess).catch(() => null) : Promise.resolve(null),
-    ]);
-    if (!okRes.data) { cacheClear(); root.innerHTML = `<div class="card"><p>This page is for the committee only.</p></div>`; return; }
-    const trips = tripsRes.data;
-    if (!trips || !trips.length) { root.innerHTML = `<div class="card"><p>There's no Ryder Cup or trip set up yet. Add one as a fixture first, ticked as a trip.</p></div>`; return; }
-    const upcoming = trips.filter(t => t.event_date >= today()).sort((a, b) => a.event_date.localeCompare(b.event_date))[0];
-    eventId = (trips.find(t => t.id === want) || upcoming || trips[0]).id;
-    if (trips.length > 1) {
-      const pick = $("#rca-trip-pick");
-      pick.hidden = false;
-      pick.innerHTML = `<label class="small">Trip <select id="rca-trip">${trips.map(t => `<option value="${t.id}" ${t.id === eventId ? "selected" : ""}>${esc(t.name)}</option>`).join("")}</select></label>`;
-      $("#rca-trip").addEventListener("change", e => { history.replaceState(null, "", "?event=" + e.target.value); eventId = e.target.value; load().then(render); });
-    }
-    if (early && guess === eventId) build(early); else await load();
-    fromCache = false;
-    render();
+    const raw = await fetchRaw(want || eventId || null);
+    if (!raw) { cacheClear(); root.innerHTML = `<div class="card"><p>This page is for the committee only.</p></div>`; return; }
+    if (!raw.ev) { root.innerHTML = `<div class="card"><p>There's no Ryder Cup or trip set up yet. Add one as a fixture first, ticked as a trip.</p></div>`; return; }
+    build(raw); fromCache = false; render(); pickers(raw.trips);
+  }
+
+  // The saved sign-in (supabase-js keeps it in localStorage), if it's still valid.
+  async function quickBundle(id) {
+    try {
+      const ref = (SUPABASE_URL.match(/https:\/\/([^.]+)\./) || [])[1];
+      const saved = JSON.parse(localStorage.getItem(`sb-${ref}-auth-token`) || "null");
+      const tok = saved && (saved.access_token || (saved.currentSession && saved.currentSession.access_token));
+      const exp = saved && (saved.expires_at || (saved.currentSession && saved.currentSession.expires_at));
+      const user = saved && (saved.user || (saved.currentSession && saved.currentSession.user));
+      if (!tok || !exp || exp * 1000 < Date.now() + 30000 || !user) return null;
+      const r = await fetch(`${SUPABASE_URL}/rest/v1/rpc/rca_bundle`, {
+        method: "POST",
+        headers: { apikey: SUPABASE_ANON_KEY, Authorization: "Bearer " + tok, "Content-Type": "application/json" },
+        body: JSON.stringify({ p_event: id }),
+      });
+      if (!r.ok) return null;
+      const data = await r.json();
+      if (data) data.__user = user.id;
+      return data;
+    } catch (e) { return null; }
+  }
+
+  function pickers(trips) {
+    const pick = $("#rca-trip-pick");
+    if (!pick || !trips || trips.length < 2) return;
+    pick.hidden = false;
+    pick.innerHTML = `<label class="small">Trip <select id="rca-trip">${trips.map(t => `<option value="${t.id}" ${t.id === eventId ? "selected" : ""}>${esc(t.name)}</option>`).join("")}</select></label>`;
+    $("#rca-trip").onchange = e => { history.replaceState(null, "", "?event=" + e.target.value); eventId = e.target.value; load().then(render); };
   }
 
   async function load() { build(await fetchRaw(eventId)); }
 
+  // Everything the page needs in one request (rca_bundle, committee only).
   async function fetchRaw(id) {
-    const [ev, det, mon, att, pls, ent, exp, cup, team, sess, mat, tees, rooms, lifts, claims, tasks, assign, comm] = await Promise.all([
-      db.from("events").select("*").eq("id", id).single(),
-      db.from("trip_details").select("*").eq("event_id", id).maybeSingle(),
-      db.from("trip_money").select("*").eq("event_id", id).maybeSingle(),
-      db.from("attendance").select("id, player_id, profile_id, status, created_at").eq("event_id", id),
-      db.from("players").select("id, name, handicap, profile_id, active, guest_event_id").order("name"),
-      db.from("payment_entries").select("id, player_id, amount, paid_on, note, created_at").eq("event_id", id).order("paid_on").order("created_at"),
-      db.from("trip_expenses").select("*").eq("event_id", id).order("spent_on").order("created_at"),
-      db.from("rc_cups").select("*").eq("event_id", id).maybeSingle(),
-      db.from("rc_players").select("player_id, side, captain").eq("event_id", id),
-      db.from("rc_sessions").select("*").eq("event_id", id).order("position"),
-      db.from("rc_matches").select("*").eq("event_id", id).order("match_no"),
-      db.from("course_tees").select("id, name, courses(name)").order("name"),
-      db.from("trip_rooms").select("*").eq("event_id", id).order("position").order("created_at"),
-      db.from("trip_lifts").select("*").eq("event_id", id).order("position").order("created_at"),
-      // Who's told the website "I've paid" (committee-only view).
-      db.from("attendance_payments").select("id, payment_status").eq("event_id", id),
-      db.from("trip_tasks").select("*").eq("event_id", id).order("created_at"),
-      db.from("trip_task_assignees").select("task_id, player_id"),
-      db.from("memberships").select("profile_id").eq("status", "approved").eq("role", "committee"),
-    ]);
-    if (ev.error) throw ev.error;
-    const raw = { ev: ev.data, det: det.data, mon: mon.data, att: att.data, pls: pls.data, ent: ent.data, exp: exp.data, cup: cup.data, team: team.data, sess: sess.data, mat: mat.data, tees: tees.data, rooms: rooms.data, lifts: lifts.data, claims: claims.error ? [] : claims.data,
-      tasks: tasks.error ? [] : tasks.data, assign: assign.error ? [] : assign.data, comm: comm.error ? [] : comm.data };
-    if (me) cacheSet({ user: me.id, eventId: id, raw });
-    return raw;
+    const { data, error } = await db.rpc("rca_bundle", { p_event: id || null });
+    if (error) throw error;
+    if (!data) return null;
+    if (data.eventId) eventId = data.eventId;
+    if (me && data.ev) cacheSet({ user: me.id, eventId: data.eventId, raw: data });
+    return data;
   }
 
   function build(raw) {
@@ -680,15 +693,8 @@
     const { data: { session } } = await db.auth.getSession();
     if (!session) { cacheClear(); return; }
     me = session.user;
-    const [okRes, tripsRes] = await Promise.all([
-      db.rpc("is_trip_admin"),
-      db.from("events").select("id, event_date").eq("is_trip", true).order("event_date", { ascending: false }),
-    ]);
-    if (!okRes.data) { cacheClear(); return; }
-    const trips = tripsRes.data || [];
-    if (!trips.length) return;
-    const upcoming = trips.filter(t => t.event_date >= today()).sort((a, b) => a.event_date.localeCompare(b.event_date))[0];
-    await fetchRaw((upcoming || trips[0]).id);
+    const raw = await fetchRaw(null);
+    if (!raw) cacheClear();
   }
 
   if (PREFETCH) {
